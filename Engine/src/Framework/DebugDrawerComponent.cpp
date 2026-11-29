@@ -60,9 +60,19 @@ void Jafg::ADebugDrawerComponent::ParentTick(f32 Dt)
     Reduce(this->Texts);
 }
 
-void Jafg::ADebugDrawerComponent::Render(LActorRenderInfo const& Info) const
+void Jafg::ADebugDrawerComponent::GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const
 {
-    Super::Render(Info);
+    Super::GatherDraws(Gather, Parent);
+    Gather.List.Packets.push_back({
+        .Transform = Parent.WorldTransform,
+        .Center = Parent.WorldTransform.t,
+        .Component = this,
+        });
+}
+
+void Jafg::ADebugDrawerComponent::RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const
+{
+    Super::RecordCustomDraw(Info, Packet);
     if (Info.PreferredMaterial)
     {
         /* We are no perspective mesh. Therefore, we cannot use this material. */

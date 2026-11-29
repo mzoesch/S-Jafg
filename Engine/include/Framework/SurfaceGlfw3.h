@@ -236,6 +236,14 @@ public:
     //#
     ENGINE_API void Vk_TransitionImageLayout(vk::ImageMemoryBarrier2 const& Barrier);
 
+    //#
+    //# Submits a command buffer that was recorded elsewhere for the frame that is currently recorded (e.g., a pass
+    //# recorded on a worker thread) right before the command buffer of the surface, in the same submission, in the
+    //# order of the calls. It has to stay valid until the frame has finished on the device (see the frames in flight).
+    //# Master thread only, while the frame is recorded.
+    //#
+    ENGINE_API void Vk_SubmitBeforeFrame(vk::CommandBuffer CommandBuffer);
+
     //# @param Default The default path. If not set, the operating system will decide.
     ENGINE_API std::optional<LPath> OpenBlockingDialogForFile(LFileDialogInfo Info, LPath const& Default = finder::current_path());
     ENGINE_API std::optional<TArray<LPath>> OpenBlockingDialogForFiles(LFileDialogInfo Info, LPath const& Default = finder::current_path());
@@ -319,6 +327,8 @@ private:
     std::optional<u32> Vk_CurrentFrameInFlightIndex;
 
     rhi::frame_array<vk::raii::CommandBuffer> Vk_CommandBuffers JAFG_VK_FRAME_ARRAY_INIT(nullptr);
+    //# Submitted before the command buffer of the frame that is currently recorded. @see Vk_SubmitBeforeFrame
+    TArray<vk::CommandBuffer> Vk_CommandBuffersBeforeFrame;
     rhi::frame_array<vk::raii::DescriptorPool> Vk_DescriptorPools JAFG_VK_FRAME_ARRAY_INIT(nullptr);
 
     //# Whether the swapchain images can be copied from, and their format is understood (@see #LSurfaceCapture).

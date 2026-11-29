@@ -701,12 +701,16 @@ LWorldVec3 Jafg::GetWorldCenter(LWorldAabb3 const& Aabb, LWorldTrans const& Tran
     return Transform.t + LWorldVec3{Transform.r * (Transform.s * Local)};
 }
 
-void Jafg::DrawWithPbrMaterial(LActorRenderInfo const& Info, LPbrMaterialInstanceRef const& Pbr, LWorldVec3 const& Center
+void Jafg::DrawWithPbrMaterial(LActorRenderInfo const& Info, LPbrMaterialInstance const& Pbr, LWorldVec3 const& Center
     , TFunction2<void(LActorRenderInfo const& Info, LMaterialInstance const& Instance)> Draw)
 {
-    check(Pbr && Draw)
+    DrawWithPbrMaterial(Info, Pbr.GetDrawPlan(), Center, std::move(Draw));
+}
 
-    LPbrDrawPlan const Plan{Pbr->GetDrawPlan()};
+void Jafg::DrawWithPbrMaterial(LActorRenderInfo const& Info, LPbrDrawPlan const& Plan, LWorldVec3 const& Center
+    , TFunction2<void(LActorRenderInfo const& Info, LMaterialInstance const& Instance)> Draw)
+{
+    check(Draw)
     check(Plan.Front)
     if (!Plan.bTranslucent || !Info.bDeferTranslucent)
     {
@@ -722,8 +726,8 @@ void Jafg::DrawWithPbrMaterial(LActorRenderInfo const& Info, LPbrMaterialInstanc
     Info.TranslucentDraws.push_back({
         .DistanceSqr = static_cast<f64>(maths::dot(ToEye, ToEye)),
         .bThickness = Plan.bThickness,
-        /* The plan points into the materials of the instance, which is kept alive. */
-        .Draw = [Pbr, Plan, Draw=std::move(Draw)](LActorRenderInfo const& Info, LMaterialInstance const* Override) mutable
+        /* The plan points into the materials of the instance, which the drawable keeps alive during the draw. */
+        .Draw = [Plan, Draw=std::move(Draw)](LActorRenderInfo const& Info, LMaterialInstance const* Override) mutable
         {
             if (Override)
             {
@@ -739,20 +743,69 @@ void Jafg::DrawWithPbrMaterial(LActorRenderInfo const& Info, LPbrMaterialInstanc
         });
 }
 
+namespace
+{
+
+//# Draws the mesh of a packet with the given instance.
+void RecordMeshGeometry(Jafg::LActorRenderInfo const& Info, Jafg::LDrawPacket const& Packet, Jafg::LMaterialInstance const& Instance)
+{
+#if JAFG_WITH_EDITOR
+    /* Ok, but only in the editor. Else we should cull this comp from rendering beforehand; because performance. */
+    if (!Packet.Mesh->IsOnDevice())
+    {
+        return;
+    }
+#endif /* !JAFG_WITH_EDITOR */
+    check(Packet.Mesh->IsOnDevice())
+
+    /* The preferred material (e.g., of the shadows) might still want to know the pbr material. */
+    Jafg::BindActorMeshMaterial(Info, Packet.Model, Instance
+        , Packet.Pbr ? Packet.Pbr->GetBindlessIndex() : rhi::invalid_resource_index);
+    Info.SetPolygonMode(Info.DefaultPerspectivePolygonMode);
+    Packet.Mesh->DrawIndexed(Info);
+}
+
+} /* ~Namespace <Anonymous> */
+
+void Jafg::RecordMeshDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet)
+{
+    check(!Packet.IsCustom())
+
+    LMaterialInstance const& Preferred{GetPreferredMaterialInstance(Info, Packet.Instance)};
+    if (Packet.Pbr && Packet.Instance == &Preferred)
+    {
+        check(Packet.Pbr->Instance.get() == Packet.Instance)
+        /* The packet lives in the draw list, which outlives the draw of the world. */
+        DrawWithPbrMaterial(Info, Packet.Plan, Packet.Center, [Packet=&Packet](LActorRenderInfo const& Info, LMaterialInstance const& Instance)
+        {
+            RecordMeshGeometry(Info, *Packet, Instance);
+        });
+    }
+    else
+    {
+        RecordMeshGeometry(Info, Packet, Preferred);
+    }
+}
+
 void Jafg::BindActorMeshMaterial(LActorRenderInfo const& Info, LWorldTrans const& Transform, LMaterialInstance const& Instance, rhi::resource_index_t PbrMaterial)
 {
+    BindActorMeshMaterial(Info, LMat4F{maths::model(Transform)}, Instance, PbrMaterial);
+}
+
+void Jafg::BindActorMeshMaterial(LActorRenderInfo const& Info, LMat4F const& Model, LMaterialInstance const& Instance, rhi::resource_index_t PbrMaterial)
+{
     check(Instance.Material.get())
-    LMaterialInstance const* const InstancePtr{&Instance};
 
+    auto& Bound{Info.Bound};
     auto& Material{*Instance.Material};
-    auto& Pipeline{Material.Pipeline};
-    auto& MaterialTemplate{Material.Template};
-    auto& Shader{MaterialTemplate.my_shader};
 
-    Info.CommandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *Pipeline);
-
+    /* Everything but the push constants is the same for all draws with the same instance. */
+    if (!Bound.bTrack || Bound.Instance != &Instance)
     {
-        std::array<vk::DescriptorSet, rhi::bound_descriptor_set_limit> DescriptorSetsToBind;
+        auto& Pipeline{Material.Pipeline};
+        auto& Shader{Material.Template.my_shader};
+
+        std::array<vk::DescriptorSet, rhi::bound_descriptor_set_limit> DescriptorSetsToBind{};
         u32 NumDescriptorSets{0};
         for (auto It{Shader.begin_space()}; It != Shader.end_space(); ++It)
         {
@@ -764,7 +817,7 @@ void Jafg::BindActorMeshMaterial(LActorRenderInfo const& Info, LWorldTrans const
                 }
             )
 
-            if (auto* Set{InstancePtr->Vk_FindUniqueDescriptorSet(*It, Info.Frame)}; Set)
+            if (auto* Set{Instance.Vk_FindUniqueDescriptorSet(*It, Info.Frame)}; Set)
             {
                 DescriptorSetsToBind[*It] = **Set;
             }
@@ -801,12 +854,20 @@ void Jafg::BindActorMeshMaterial(LActorRenderInfo const& Info, LWorldTrans const
             }
         )
 
-        if (NumDescriptorSets > 0)
+        vk::Pipeline const PipelineHandle{*Pipeline};
+        vk::PipelineLayout const Layout{*Pipeline.pipeline_layout};
+        if (!Bound.bTrack || Bound.Pipeline != PipelineHandle)
+        {
+            Info.CommandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, PipelineHandle);
+        }
+        /* Sets bound with another layout might be disturbed. */
+        if (NumDescriptorSets > 0 && (!Bound.bTrack || Bound.Layout != Layout || Bound.SetCount != NumDescriptorSets
+            || !std::equal(DescriptorSetsToBind.begin(), DescriptorSetsToBind.begin() + NumDescriptorSets, Bound.Sets.begin())))
         {
             Info.CommandBuffer.bindDescriptorSets2({
                 /* TODO: Is this correct? The sets are vertex && fragment respectively -- not vertex | fragment. */
                 .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
-                .layout = *Pipeline.pipeline_layout,
+                .layout = Layout,
                 .firstSet = 0,
                 .descriptorSetCount = NumDescriptorSets,
                 .pDescriptorSets = DescriptorSetsToBind.data(),
@@ -814,23 +875,29 @@ void Jafg::BindActorMeshMaterial(LActorRenderInfo const& Info, LWorldTrans const
                 .pDynamicOffsets = nullptr
                 });
         }
+
+        /* Resolved when the material was created. Every push constant of a mesh material has to be pushable. */
+        for (LPushConstantProvider const* Pc: Material.PushConstants)
+        {
+            if (!Pc || !Pc->PushForActor)
+            {
+                LOG_FATAL(LogRhi, "[{}]: A push constant of the shader has no provider that can push it for actors."
+                    , Shader.Identifier)
+            }
+        }
+
+        Bound.Instance = &Instance;
+        Bound.Pipeline = PipelineHandle;
+        Bound.Layout = Layout;
+        Bound.Sets = DescriptorSetsToBind;
+        Bound.SetCount = NumDescriptorSets;
     }
 
-    for (auto const& PushConstant: Shader.push_constant_iter())
+    for (LPushConstantProvider const* Pc: Material.PushConstants)
     {
-        checkCode
-        (
-            if (!PushConstant.CxxName.has_value())
-            {
-                LOG_FATAL(LogRhi, "[{}]: Push constant at [{}@{}] has no CXX name."
-                    , Shader.Identifier, PushConstant.Space, PushConstant.Index)
-            }
-        )
-        auto& Pc{Info.ShaderSubsystem.GetPushConstant(*PushConstant.CxxName)};
-        check(Pc.PushForActor)
-        Pc.PushForActor(Info, Material, {
-            .Transform=Transform,
-            .PbrMaterial=PbrMaterial,
+        Pc->PushForActor(Info, Material, {
+            .Model = Model,
+            .PbrMaterial = PbrMaterial,
             });
     }
 }
@@ -848,7 +915,7 @@ void Jafg::LStaticMesh::Render(LActorRenderInfo const& Info, LWorldTrans const& 
 
     BindActorMeshMaterial(Info, Transform, InstanceVariant);
 
-    Info.CommandBuffer.setPolygonModeEXT(Info.DefaultPerspectivePolygonMode);
+    Info.SetPolygonMode(Info.DefaultPerspectivePolygonMode);
 
     this->DrawIndexed(Info);
 }
@@ -866,7 +933,7 @@ void Jafg::LStaticMesh::Render(LActorRenderInfo const& Info, LWorldTrans const& 
 
     BindActorMeshMaterial(Info, Transform, Instance, PbrMaterial);
 
-    Info.CommandBuffer.setPolygonModeEXT(Info.DefaultPerspectivePolygonMode);
+    Info.SetPolygonMode(Info.DefaultPerspectivePolygonMode);
 
     this->DrawIndexed(Info);
 }
@@ -886,6 +953,39 @@ void Jafg::LStaticMesh::DrawIndexed(LRenderInfo const& Info) const
             Info.CommandBuffer.bindIndexBuffer(*Primitive.Indices, 0, vk::IndexTypeValue<decltype(this->HostMeshes[0].Primitives[0].Indices)::value_type>::value);
 
             Info.CommandBuffer.drawIndexed(Primitive.IndexCount, 1, 0, 0, 0);
+            STAT_COUNT_DRAW_CALLS(1)
+        }
+    }
+}
+
+void Jafg::LStaticMesh::DrawIndexed(LActorRenderInfo const& Info) const
+{
+    check(this->IsOnDevice())
+    check(Info.InstanceCount > 0)
+
+    auto& Bound{Info.Bound};
+    for (auto& Mesh: this->DeviceMeshes)
+    {
+        for (auto& Primitive: Mesh.Primitives)
+        {
+            check(Primitive.IndexCount > 0)
+            check(*Primitive.Vertices && *Primitive.Indices)
+
+            /* E.g., the same mesh of many drawables one after another. */
+            if (!Bound.bTrack || Bound.VertexBuffer != *Primitive.Vertices)
+            {
+                Info.CommandBuffer.bindVertexBuffers(0, *Primitive.Vertices, {0});
+                Bound.VertexBuffer = *Primitive.Vertices;
+            }
+            if (!Bound.bTrack || Bound.IndexBuffer != *Primitive.Indices)
+            {
+                Info.CommandBuffer.bindIndexBuffer(*Primitive.Indices, 0, vk::IndexTypeValue<decltype(this->HostMeshes[0].Primitives[0].Indices)::value_type>::value);
+                Bound.IndexBuffer = *Primitive.Indices;
+            }
+
+            /* Instanced only when drawn into several views at once. */
+            Info.CommandBuffer.drawIndexed(Primitive.IndexCount, Info.InstanceCount, 0, 0, Info.FirstInstance);
+            STAT_COUNT_DRAW_CALLS(1)
         }
     }
 }

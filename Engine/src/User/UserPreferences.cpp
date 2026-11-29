@@ -276,7 +276,7 @@ void Jafg::JUserPreferences::BeginLife()
             .DisplayName = "Tps Limit",
             .Tooltip = "The upper limit of tps",
             .Step = 1.0,
-            .Minimum = 1.0,
+            .Minimum = 0.0,
             .Maximum = 240.0,
             )
 

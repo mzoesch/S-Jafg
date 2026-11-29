@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Core/Parameter.h"
 #include "Framework/Frontend.h"
 #if JAFG_PLATFORM_DESKTOP
     #include "Framework/FrontendNativeDesktop.h"
@@ -11,6 +12,14 @@
 
 namespace Jafg
 {
+
+namespace App
+{
+
+ENGINE_API extern LProgramParameter VkAdditionalInstanceLayerExtensions;
+ENGINE_API extern LProgramParameter VkDisableValidationLayers;
+
+} /* ~Namespace App */
 
 struct LTexture2;
 
@@ -102,6 +111,13 @@ public:
 
     FORCEINLINE vk::SampleCountFlagBits Vk_GetMaxMsaaSampleCount() const noexcept { return this->Vk_MaxMsaaSampleCount; }
     FORCEINLINE vk::SampleCountFlags Vk_GetMsaaSampleLimits() const noexcept { return this->Vk_MsaaSampleLimits; }
+    //#
+    //# Whether pipelines can draw into several viewports at once, with the vertex shader writing the viewport index
+    //# (multiViewport and shaderOutputViewportIndex). @see Vk_GetMaxViewports
+    //#
+    NODISCARD FORCEINLINE bool Vk_SupportsViewportArrays() const noexcept { return this->Vk_bViewportArrays; }
+    //# How many viewports a pipeline can draw into at once. One without viewport arrays.
+    NODISCARD FORCEINLINE u32 Vk_GetMaxViewports() const noexcept { return this->Vk_MaxViewports; }
 
     FORCEINLINE auto const& Vk_GetRequiredDeviceExtensions() const noexcept { return this->Vk_RequiredDeviceExtensions; }
     FORCEINLINE auto&       Vk_GetMutableRequiredDeviceExtensions() noexcept { return this->Vk_RequiredDeviceExtensions; }
@@ -269,6 +285,8 @@ private:
 
     vk::SampleCountFlagBits Vk_MaxMsaaSampleCount{ vk::SampleCountFlagBits::e1 };
     vk::SampleCountFlags Vk_MsaaSampleLimits{};
+    bool Vk_bViewportArrays{};
+    u32 Vk_MaxViewports{ 1u };
 
     TArray<char const*> Vk_RequiredDeviceExtensions{
         vk::KHRSwapchainExtensionName,

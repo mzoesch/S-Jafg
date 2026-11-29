@@ -51,7 +51,9 @@ public:
 
     virtual void OnAttach(AActor& InOwner) override;
     virtual void ParentTick(f32 Dt) override;
-    virtual void Render(LActorRenderInfo const& Info) const override;
+    //# Adds a custom draw that is never culled.
+    virtual void GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const override;
+    virtual void RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const override;
 
     virtual void OnDeferredRender(LActorRenderInfo const& Info) const;
 

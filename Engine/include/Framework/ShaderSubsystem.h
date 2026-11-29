@@ -64,6 +64,8 @@ public:
     template<rhi::pc TPushConstant>
     inline void AddPushConstantProvider() noexcept { LPushConstantRegistrator<TPushConstant>{}; }
     LPushConstantProvider const& GetPushConstant(LStringView Identifier) const noexcept;
+    //# Null if there is no such provider.
+    LPushConstantProvider const* FindPushConstant(LStringView Identifier) const noexcept;
 
     template<rhi::detail::object TBufferObject>
     inline void AddBufferObjectProvider() noexcept { LBufferObjectRegistrator<TBufferObject>{}; }

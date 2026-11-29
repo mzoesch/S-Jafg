@@ -43,6 +43,7 @@ class LShadowAtlas;
 struct LSubsystemCollection;
 struct LRenderInfo;
 struct LActorRenderInfo;
+struct LDrawList;
 struct LNodeRenderInfo;
 struct LMaterialInstance;
 struct LTextureCube2;
@@ -201,6 +202,23 @@ public:
         std::optional<LViewOverride> ViewOverride;
         //# If set, the volume to cull against instead of the one derived from #Eye and the aspect of the viewport.
         std::optional<LFrustum> FrustumOverride;
+        //#
+        //# Draws into several views at once (e.g., all tiles of the shadow atlas) instead of only the one of #Eye: Every
+        //# drawable is drawn once, instanced over the contiguous ranges of views that it is in (see
+        //# LActorRenderInfo::FirstInstance). Requires a preferred #Instance whose material picks the view by the
+        //# instance index and writes the viewport index (see rhi::material_template::viewport_count).
+        //#
+        struct LMultiView final
+        {
+            //# World space to clip space of each view, to cull against. View i is drawn as instance #FirstView + i.
+            std::span<LMat4F const> ViewProjs;
+            //# The viewport and the scissor of each view.
+            std::span<vk::Viewport const> Viewports;
+            std::span<vk::Rect2D const> Scissors;
+            //# The instance index of the first view, e.g., its index in the buffer that the material reads.
+            u32 FirstView{};
+        };
+        std::optional<LMultiView> MultiView;
         //# The instance to prefer for all supported drawables.
         LMaterialInstance* Instance{};
         //# Shared named sets free to use for this draw call. Might get modified.
@@ -218,6 +236,11 @@ public:
         //# selected component of an actor. Mutually exclusive with #Filter. Must outlive the call.
         //#
         TArray<AActorComponent const*> const* ComponentFilter{};
+        //#
+        //# The draws of the frame (see #GatherDraws), shared by all draws of the world in the frame. Null gathers them
+        //# for this draw alone. Not used with a filter, which gathers only what it draws. Must outlive the call.
+        //#
+        LDrawList const* DrawList{};
 
         EWorldRenderFlags Preferences{ EWorldRenderBits::All };
         EPolygonMode PolygonMode{ EPolygonMode::Fill };
@@ -227,12 +250,6 @@ public:
 
         //# When using the pbr pipeline. This is the limit.
         std::size_t PbrMaterialLimit{};
-        std::size_t PbrLightLimit{};
-        //# When using the pbr pipeline. Requires a shared buffer for SSBO::PbrShadowView.
-        std::size_t PbrShadowViewLimit{};
-
-        //# The shadows of the lights for this draw call, if any. Lights without a view are not shadowed.
-        LShadowAtlas const* Shadows{};
 
         //# Bindless index of the screen space ambient occlusion for this eye, if any.
         rhi::resource_index_t AmbientOcclusionTexture{ rhi::invalid_resource_index };
@@ -259,6 +276,29 @@ public:
         APersonaController const* Viewer{};
     };
     void Draw(LRenderInfo const& Info, DrawInfo DrawInfo) const;
+
+    //# Where #UploadPbrLights writes the lights of the world to.
+    struct LPbrLightUploadInfo final
+    {
+        //# The set of the lights of the frame (see SSBO::BindlessPbrLight). Must not be bound by any pass of the frame yet.
+        vk::DescriptorSet Set;
+        rhi::mapped_device_buffer const& LightBuffer;
+        std::size_t LightLimit;
+        rhi::mapped_device_buffer const& ShadowViewBuffer;
+        std::size_t ShadowViewLimit;
+        //# The shadows of the lights, if any. Lights without a view are not shadowed.
+        LShadowAtlas const* Shadows{};
+    };
+    //#
+    //# Writes the lights of the world and the views of their shadows for the pbr pipeline. Once per frame, before any
+    //# pass of the frame binds the set: The shadow pass that draws all views at once reads the views, too.
+    //#
+    void UploadPbrLights(LRenderInfo const& Info, LPbrLightUploadInfo const& Upload) const;
+    //#
+    //# Adds the draws of every actor that may be rendered to #List (see AActorComponent::GatherDraws). Once per frame,
+    //# before the world is drawn. The draws stay valid until the world changes.
+    //#
+    void GatherDraws(LRenderInfo const& Info, LDrawList& List) const;
 
     std::expected<APersonaController*,LString> Login(LTransientPersona Persona);
 

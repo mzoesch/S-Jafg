@@ -108,7 +108,17 @@ public:
 
     constexpr void SetShouldRender(bool b) noexcept { this->bRender = b; }
     NODISCARD constexpr bool ShouldRender() const noexcept { return this->bRender; }
-    virtual void Render(LActorRenderInfo const& Info) const {}
+    //#
+    //# Adds the draws of this component to the draw list of a frame, once per frame (see LDrawPacket). Scene components
+    //# also gather the draws of their children. Only called if this component wants to be rendered (#ShouldRender).
+    //# @param Parent What the parent of this component hands down. @see LParentRenderInfo
+    //#
+    virtual void GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const {}
+    //#
+    //# Records a custom draw (see LDrawPacket::IsCustom) that this component added during #GatherDraws into a pass.
+    //# Called once for every pass that the draw is not culled from.
+    //#
+    virtual void RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const {}
 
     NODISCARD constexpr bool IsOwningActorValid() const noexcept { return this->Owner != nullptr; }
     NODISCARD constexpr AActor& GetOwningActor() noexcept { check(this->IsOwningActorValid()) return *this->Owner; }

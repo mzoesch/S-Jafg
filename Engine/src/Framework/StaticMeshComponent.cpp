@@ -46,7 +46,7 @@ void Jafg::AStaticMeshComponent::SetPbrMaterialInstance(LPbrMaterialInstanceRef 
     }
 }
 
-void Jafg::AStaticMeshComponent::Render(LActorRenderInfo const& Info) const
+void Jafg::AStaticMeshComponent::GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const
 {
     checkCode
     (
@@ -56,29 +56,22 @@ void Jafg::AStaticMeshComponent::Render(LActorRenderInfo const& Info) const
         }
     )
 
-    //# Todo: Instead of this. We want to pass the parent transform to the children. This way we avoid the recursive calls up the chain here -- to recalculate many times the same thing.
-    //#       E.g. Render(LActorRenderInfo const&, LWorldTrans* World); Then check
-    //#             if (World) World apply with local trans else use local trans.
-    auto& Preferred{GetPreferredMaterialInstance(Info, this->MaterialInstance.get())};
-    LWorldTrans const Transform{this->GetWorldTransformSlow()};
-    if (this->PbrMaterialInstance.get() && this->MaterialInstance.get() == &Preferred)
-    {
-        check(this->PbrMaterialInstance->Instance.get() == this->MaterialInstance.get())
-        DrawWithPbrMaterial(Info, this->PbrMaterialInstance, GetWorldCenter(this->Mesh->GetAabb(), Transform)
-            , [Mesh=this->Mesh, Transform, Pbr=this->PbrMaterialInstance.get()](LActorRenderInfo const& Info, LMaterialInstance const& Instance)
-            {
-                Mesh->Render(Info, Transform, Instance, Pbr->GetBindlessIndex());
-            });
-    }
-    else
-    {
-        /* The preferred material (e.g., of the shadows) might still want to know the pbr material. */
-        this->Mesh->Render(Info, Transform, Preferred
-            , this->PbrMaterialInstance ? this->PbrMaterialInstance->GetBindlessIndex() : rhi::invalid_resource_index);
-    }
+    LWorldTrans const Transform{this->GetWorldTransform(Parent)};
+    LWorldAabb3 const& Local{this->Mesh->GetAabb()};
+    Gather.List.Packets.push_back({
+        .Bounds = Local.empty() ? maths::identity<LWorldAabb3> : Local.apply(Transform),
+        .Transform = Transform,
+        .Model = maths::model(Transform),
+        .Center = GetWorldCenter(Local, Transform),
+        .Component = this,
+        .Mesh = this->Mesh.get(),
+        .Instance = this->MaterialInstance.get(),
+        .Pbr = this->PbrMaterialInstance.get(),
+        .Plan = this->PbrMaterialInstance ? this->PbrMaterialInstance->GetDrawPlan() : LPbrDrawPlan{},
+        });
 
     /* E.g., meshes of a mesh scene that are attached to this mesh. */
-    Super::Render(Info);
+    this->GatherChildDraws(Gather, Transform);
 }
 
 std::optional<LWorldReal> Jafg::AStaticMeshComponent::TraceNonPhysical(LWorldMagRay3 const& Ray) const

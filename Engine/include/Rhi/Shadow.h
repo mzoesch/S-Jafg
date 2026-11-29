@@ -144,18 +144,36 @@ public:
     //#
     ENGINE_API void Gather(TArray<LLight const*> const& Lights, LShadowSettings const& Settings, CameraInfo const& Camera);
     //# Drops all views. Lights are rendered without shadows until the next #Gather.
-    FORCEINLINE void Reset() noexcept { this->Views.clear(); this->DeviceViews.clear(); this->Assignments.clear(); }
+    FORCEINLINE void Reset() noexcept
+    {
+        this->Views.clear();
+        this->DeviceViews.clear();
+        this->ViewProjs.clear();
+        this->Viewports.clear();
+        this->Scissors.clear();
+        this->Assignments.clear();
+    }
 
     //#
     //# Renders all views. What is called once per view with the viewport and the scissor set to its tile.
     //# Leaves the atlas ready to be sampled by fragment shaders.
     //#
     ENGINE_API void Render(LRenderInfo const& Info, TFunction2<void(LRenderInfo const& Info, View const& View)> What) const;
+    //#
+    //# Renders all views at once: What is called a single time. It has to set the viewports and scissors of the views
+    //# itself (see #GetViewports and #GetScissors), e.g., with a draw of the world into several views at once.
+    //# Leaves the atlas ready to be sampled by fragment shaders.
+    //#
+    ENGINE_API void RenderAllViews(LRenderInfo const& Info, TFunction2<void(LRenderInfo const& Info)> What) const;
 
     NODISCARD FORCEINLINE constexpr TArray<View> const& GetViews() const noexcept { return this->Views; }
     NODISCARD FORCEINLINE constexpr bool HasViews() const noexcept { return !this->Views.empty(); }
     //# The device representations of #GetViews in the same order.
     NODISCARD FORCEINLINE constexpr TArray<SSBO::PbrShadowView> const& GetDeviceViews() const noexcept { return this->DeviceViews; }
+    //# World space to clip space, the viewport and the scissor of each of #GetViews in the same order.
+    NODISCARD FORCEINLINE constexpr TArray<LMat4F> const& GetViewProjs() const noexcept { return this->ViewProjs; }
+    NODISCARD FORCEINLINE constexpr TArray<vk::Viewport> const& GetViewports() const noexcept { return this->Viewports; }
+    NODISCARD FORCEINLINE constexpr TArray<vk::Rect2D> const& GetScissors() const noexcept { return this->Scissors; }
     //# The views of the given light inside of #GetDeviceViews.
     NODISCARD ENGINE_API LightViews FindViews(LLight const& Light) const noexcept;
 
@@ -205,6 +223,8 @@ private:
     NODISCARD bool GatherCube(LLight const& Light, LShadowSettings const& Settings, Allocator& Alloc);
 
     void AddView(View View, SSBO::PbrShadowView DeviceView);
+    //# Begins rendering into the atlas, calls #Inside and ends it again. Leaves it ready to be sampled.
+    void RenderImpl(LRenderInfo const& Info, TFunction2<void(LRenderInfo& RenderInfo)> Inside) const;
 
     u32 Extent{};
     u32 TileExtent{};
@@ -219,6 +239,9 @@ private:
 
     TArray<View> Views;
     TArray<SSBO::PbrShadowView> DeviceViews;
+    TArray<LMat4F> ViewProjs;
+    TArray<vk::Viewport> Viewports;
+    TArray<vk::Rect2D> Scissors;
     TArray<std::pair<LLight const*, LightViews>> Assignments;
 };
 

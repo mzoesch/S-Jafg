@@ -110,3 +110,71 @@ TRIVIAL_TEST_CASE("frustum", PlanesBoundTheVolume)
         TEST_GREATER(maths::magnitude(Edge.end - Edge.begin), Epsilon)
     }
 }
+
+TRIVIAL_TEST_CASE("frustum", CullVolumeMatchesFrustum)
+{
+    using namespace Jafg;
+    using namespace TestFrustum;
+
+    LWorldEye const Eye{MakeEye()};
+    f32 const Aspect{16.0f / 9.0f};
+    LFrustum const Frustum{LFrustum::FromEye(Eye, Aspect)};
+
+    /* What the world draws with, including the flip of the device convention. */
+    LMat4F Proj{maths::perspective<LWorldReal,world_qual>(Eye.vert_fov, Aspect, Eye.near_frustum, Eye.far_frustum)};
+    Proj[1][1] *= -1.0f;
+    LMat4F const ViewProj{Proj * maths::look_at(Eye.translation, Eye.translation + Eye.front, Eye.up)};
+
+    LCullVolume const FromMatrix{LCullVolume::FromViewProj(ViewProj)};
+    LCullVolume const FromPlanes{LCullVolume::FromFrustum(Frustum)};
+
+    auto IsInside{[](LCullVolume const& Volume, LWorldVec3 const& Point)
+    {
+        return algo::all_of(Volume.Planes, [&Point](LVec4F const& Plane)
+        {
+            return maths::dot(LVec3F{Plane}, LVec3F{Point}) + Plane.w >= 0.0f;
+        });
+    }};
+
+    LWorldVec3 const Front{maths::normalize(Eye.front)};
+    LWorldVec3 const Right{maths::normalize(maths::cross(Front, Eye.up))};
+    LWorldVec3 const Up{maths::cross(Right, Front)};
+    /* Sample a box around the frustum and skip the points that are too close to a plane to tell. */
+    for (i32 X{-10}; X <= 10; ++X)
+    {
+        for (i32 Y{-10}; Y <= 10; ++Y)
+        {
+            for (i32 Z{-2}; Z <= 22; ++Z)
+            {
+                LWorldVec3 const Point{Eye.translation + Right * (X * 7.0f) + Up * (Y * 4.0f) + Front * (Z * 5.0f + 0.3f)};
+                bool const bNearPlane{algo::any_of(Frustum.Planes, [&Point](LWorldPlane3 const& Plane)
+                {
+                    return maths::abs(Distance(Plane, Point)) < 1.0e-2f;
+                })};
+                if (!bNearPlane)
+                {
+                    bool const bExpected{IsInside(FromPlanes, Point)};
+                    TEST_EQUAL(IsInside(FromMatrix, Point), bExpected)
+                }
+            }
+        }
+    }
+
+    /* Bounds in front are kept. Bounds behind the eye, beyond the far plane or far to the side are culled. */
+    auto Box{[](LWorldVec3 const& Center, LWorldReal Extent)
+    {
+        LWorldAabb3 Result;
+        Result.min = Center - LWorldVec3{Extent};
+        Result.max = Center + LWorldVec3{Extent};
+        return Result;
+    }};
+    for (LCullVolume const* Volume: {&FromMatrix, &FromPlanes})
+    {
+        TEST_TRUE(Volume->Intersects(Box(Eye.translation + Front * 10.0f, 1.0f)))
+        /* Straddles the near plane. */
+        TEST_TRUE(Volume->Intersects(Box(Eye.translation, 1.0f)))
+        TEST_FALSE(Volume->Intersects(Box(Eye.translation - Front * 10.0f, 1.0f)))
+        TEST_FALSE(Volume->Intersects(Box(Eye.translation + Front * 120.0f, 1.0f)))
+        TEST_FALSE(Volume->Intersects(Box(Eye.translation + Front * 10.0f + Right * 50.0f, 1.0f)))
+    }
+}

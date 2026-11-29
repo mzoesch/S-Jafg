@@ -90,8 +90,21 @@
         LString JAFG_JOIN_OUTER_TWO(varname, _format_string){::algo::sprintf(fmt __VA_OPT__(,) __VA_ARGS__)}; \
         STAT_RENAME_NAMED_ZONE(varname, JAFG_JOIN_OUTER_TWO(varname, _format_string).data(), JAFG_JOIN_OUTER_TWO(varname, _format_string).size())
 
+    //# Attach a numeric value to a zone (e.g., the number of draws it recorded).
+    #define STAT_ZONE_VALUE(value) STAT_NAMED_ZONE_VALUE(STAT_DEFAULT_VARNAME, value)
+    #define STAT_NAMED_ZONE_VALUE(varname, value) ZoneValueV(varname, static_cast<uint64_t>(value));
+
     //# Execute code that is only compiled when stats are enabled.
     #define STAT_EXEC(...) do { __VA_ARGS__; } while (false);
+
+    namespace Jafg::Stats
+    {
+    //# Draw calls recorded by this thread so far. Read the difference around a scope to count its draws.
+    inline thread_local uint64_t GDrawCalls{};
+    } /* ~Namespace Jafg::Stats */
+    //# Count draw calls (e.g., one per vkCmdDrawIndexed).
+    #define STAT_COUNT_DRAW_CALLS(count) ::Jafg::Stats::GDrawCalls += static_cast<uint64_t>(count);
+    #define STAT_GET_DRAW_CALLS() ::Jafg::Stats::GDrawCalls
 
 #else /* JAFG_WITH_STATS */
 
@@ -119,6 +132,12 @@
     #define STAT_RENAME_ZONE_FMT(fmt, ...)
     #define STAT_RENAME_NAMED_ZONE_FMT(varname, fmt, ...)
 
+    #define STAT_ZONE_VALUE(value)
+    #define STAT_NAMED_ZONE_VALUE(varname, value)
+
     #define STAT_EXEC(...)
+
+    #define STAT_COUNT_DRAW_CALLS(count)
+    #define STAT_GET_DRAW_CALLS() 0ull
 
 #endif /* !JAFG_WITH_STATS */

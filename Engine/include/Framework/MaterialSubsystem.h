@@ -147,6 +147,9 @@ public:
     NODISCARD FORCEINLINE constexpr vk::raii::DescriptorSet const& GetBindlessPbrInstanceDescriptorSet(std::size_t Frame) const noexcept { return this->PbrInstanceDescriptorSets[Frame]; }
     NODISCARD FORCEINLINE constexpr rhi::frame_array<vk::raii::DescriptorSet> const& GetBindlessPbrInstanceDescriptorSets() const noexcept { return this->PbrInstanceDescriptorSets; }
 
+    //# The template of a material without creating its pipeline, e.g., to check what it requires of the device.
+    NODISCARD ENGINE_API rhi::material_template const& GetMaterialTemplate(LPluginInfo Namespace, LStringView Identifier) const noexcept;
+
 private:
 
     //# Noop, if the materials of the namespace are already known (e.g., shared with another plugin or loaded again).
@@ -163,7 +166,6 @@ private:
     std::unordered_map<LPluginInfo, algo::transparent_unordered_string_map<LMaterialRef>> Materials;
     //# Per namespace: The name of the shared instance to the instance.
     std::unordered_map<LPluginInfo, algo::transparent_unordered_string_map<LMaterialInstanceRef>> Instances;
-    NODISCARD rhi::material_template const& GetMaterialTemplate(LPluginInfo Namespace, LStringView Identifier) const noexcept;
 
     algo::transparent_unordered_string_map<vk::raii::DescriptorSetLayout> SharedDescriptorSetLayouts;
 

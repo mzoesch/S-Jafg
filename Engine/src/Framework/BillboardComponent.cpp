@@ -2,16 +2,26 @@
 
 #include "Framework/BillboardComponent.h"
 
-void Jafg::ABillboardComponent::Render(LActorRenderInfo const& Info) const
+void Jafg::ABillboardComponent::GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const
 {
-    Super::Render(Info);
+    LWorldTrans const Transform{this->GetWorldTransform(Parent)};
+    /* Never culled. Billboards are few and face every pass. */
+    Gather.List.Packets.push_back({
+        .Transform = Transform,
+        .Center = Transform.t,
+        .Component = this,
+        });
+    this->GatherChildDraws(Gather, Transform);
+}
 
+void Jafg::ABillboardComponent::RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const
+{
     check(this->Billboard.GetTexture())
 
-    Info.PostRenderDelegates.emplace_back([this](LActorRenderInfo const& Info)
+    Info.PostRenderDelegates.emplace_back([this, Translation=Packet.Transform.t](LActorRenderInfo const& Info)
     {
         this->Billboard.Render(Info, {
-            this->GetWorldTranslationSlow()
+            Translation
             });
     });
 }

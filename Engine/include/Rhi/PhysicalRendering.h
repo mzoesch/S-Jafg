@@ -923,11 +923,12 @@ struct BindlessPbrLight: rhi::ssbo_template<BindlessPbrLight, vk::ShaderStageFla
                 .stageFlags = shader_stage_flags(),
                 .pImmutableSamplers = nullptr
                 },
+            /* The shadow pass that draws into all views at once reads them in its vertex shader. */
             vk::DescriptorSetLayoutBinding{
                 .binding = ShadowViewBinding,
                 .descriptorType = vk::DescriptorType::eStorageBuffer,
                 .descriptorCount = 1,
-                .stageFlags = shader_stage_flags(),
+                .stageFlags = shader_stage_flags() | vk::ShaderStageFlagBits::eVertex,
                 .pImmutableSamplers = nullptr
                 },
             };
@@ -951,7 +952,7 @@ struct Pbr final: rhi::pc_template<Pbr, vk::ShaderStageFlagBits::eVertex, vk::Sh
     static void PushForActor(LActorRenderInfo const& Info, LMaterial const& Material, LPushConstantProvider::LActorInfo const& ActorInfo) noexcept
     {
         Pbr{
-            .Model = maths::model(ActorInfo.Transform),
+            .Model = ActorInfo.Model,
             .Material = ActorInfo.PbrMaterial,
             }.upload(Info.CommandBuffer, Material.Pipeline);
     }
@@ -974,7 +975,7 @@ struct MeshPbr final: rhi::pc_template<MeshPbr, vk::ShaderStageFlagBits::eVertex
     static void PushForActor(LActorRenderInfo const& Info, LMaterial const& Material, LPushConstantProvider::LActorInfo const& ActorInfo) noexcept
     {
         MeshPbr{
-            .Model = maths::model(ActorInfo.Transform),
+            .Model = ActorInfo.Model,
             .View = Info.WorldData.View,
             .Proj = Info.WorldData.Proj,
             .Material = ActorInfo.PbrMaterial,
@@ -983,19 +984,34 @@ struct MeshPbr final: rhi::pc_template<MeshPbr, vk::ShaderStageFlagBits::eVertex
 };
 static_assert(rhi::pc<MeshPbr>);
 
-} /* ~Namespace PC */
-
-//# How to draw with a pbr material instance. @see LPbrMaterialInstance::GetDrawPlan
-struct LPbrDrawPlan final
+//#
+//# The model matrix of a mesh drawn into many views at once and the pbr material it is drawn with otherwise, if any.
+//# The views come from the instance index (see LActorRenderInfo::FirstInstance).
+//# @see Content/Shaders/src/Mesh.ShadowViews.slang
+//#
+struct MeshPbrViews final: rhi::pc_template<MeshPbrViews, vk::ShaderStageFlagBits::eVertex, vk::ShaderStageFlagBits::eFragment>
 {
-    //# Drawn first, if any. The back faces of double sided translucent materials.
-    LMaterialInstance const* Back{};
-    LMaterialInstance const* Front{};
-    //# Drawn after everything opaque, sorted back to front.
-    bool bTranslucent{};
-    //# Whether the draw needs the thickness of the drawable, which comes from its back faces on screen.
-    bool bThickness{};
+    LMat4F Model;
+    //# Or #rhi::invalid_resource_index.
+    rhi::resource_index_t Material;
+    //# @see LActorRenderInfo::ViewportBase
+    u32 ViewportBase;
+    u32 _Pad0;
+    u32 _Pad1;
+
+    static void PushForActor(LActorRenderInfo const& Info, LMaterial const& Material, LPushConstantProvider::LActorInfo const& ActorInfo) noexcept
+    {
+        MeshPbrViews{
+            .Model = ActorInfo.Model,
+            .Material = ActorInfo.PbrMaterial,
+            .ViewportBase = Info.ViewportBase,
+            }.upload(Info.CommandBuffer, Material.Pipeline);
+    }
 };
+static_assert(sizeof(MeshPbrViews) == 80, "Is the shader also modified?");
+static_assert(rhi::pc<MeshPbrViews>);
+
+} /* ~Namespace PC */
 
 //# The instance of a pbr material loaded from a template.
 struct LPbrMaterialInstance final
@@ -1017,6 +1033,7 @@ struct LPbrMaterialInstance final
     NODISCARD FORCEINLINE constexpr SSBO::BindlessPbrMaterial& MakeDirty() noexcept
     {
         this->Dirty |= m_MakeDirty;
+        this->CachedDrawPlan.reset();
         return this->Data;
     }
 
@@ -1042,6 +1059,8 @@ struct LPbrMaterialInstance final
 
 private:
 
+    NODISCARD LPbrDrawPlan ComputeDrawPlan() const noexcept;
+
     //# Data is not initialized and does not reflect the data on the device.
     SSBO::BindlessPbrMaterial Data;
 
@@ -1054,6 +1073,9 @@ private:
     rhi::resource_index_t Index{ rhi::invalid_resource_index };
     //# Owned textures for this instance. Do not modify. Internal to Jafg.
     TArray<LTexture2Ref> LoadedTextures;
+
+    //# What #GetDrawPlan computed for the current data. Reset whenever the data changes (see #MakeDirty).
+    mutable std::optional<LPbrDrawPlan> CachedDrawPlan;
 
     //# The variants of the default underlying material. Null for every other underlying material.
     LMaterialInstanceRef DoubleSided;

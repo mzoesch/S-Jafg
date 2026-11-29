@@ -44,6 +44,8 @@ struct UnresolvedMaterial final
     // std::optional<vk::PipelineMultisampleStateCreateInfo> PipelineMultisampleState;
     std::optional<vk::PipelineDepthStencilStateCreateInfo> PipelineDepthStencilState;
     std::optional<rhi::material_template::pipeline_color_blend_state_wrapper> PipelineColorBlendState;
+    //# Optional. One if not given.
+    std::optional<u32> ViewportCount;
 
     TArray<rhi::material_template::property> Properties;
 
@@ -89,6 +91,7 @@ void from_json(BasicJsonType const& j, ::UnresolvedMaterial& Material)
     // DETAIL_ENGINE_POPULATE_MEMBER("pipelineMultisampleState", PipelineMultisampleState)
     DETAIL_ENGINE_POPULATE_MEMBER("pipelineDepthStencilState", PipelineDepthStencilState)
     DETAIL_ENGINE_POPULATE_MEMBER("pipelineColorBlendState", PipelineColorBlendState)
+    DETAIL_ENGINE_POPULATE_MEMBER("viewportCount", ViewportCount)
 #undef DETAIL_ENGINE_POPULATE_MEMBER
 
     if (j.contains("properties"))
@@ -211,6 +214,7 @@ void Populate(UnresolvedMaterial* Material, UnresolvedMaterial const& From) noex
     // DETAIL_ENGINE_POPULATE_MEMBER(PipelineMultisampleState)
     DETAIL_ENGINE_POPULATE_MEMBER(PipelineDepthStencilState)
     DETAIL_ENGINE_POPULATE_MEMBER(PipelineColorBlendState)
+    DETAIL_ENGINE_POPULATE_MEMBER(ViewportCount)
 #undef DETAIL_ENGINE_POPULATE_MEMBER
 
     for (auto& Property: From.Properties)
@@ -315,6 +319,7 @@ TArray<rhi::material_template> ResolveInheritance(Jafg::JShaderSubsystem& Shader
                 // .pipeline_multisample_state = *Material->PipelineMultisampleState,
                 .pipeline_depth_stencil_state = *Material->PipelineDepthStencilState,
                 .pipeline_color_blend_state = *Material->PipelineColorBlendState,
+                .viewport_count = Material->ViewportCount.value_or(1u),
                 .properties = Material->Properties,
                 });
         }
@@ -872,6 +877,15 @@ Jafg::LMaterialRef Jafg::JMaterialSubsystem::GetMaterial(LPluginInfo Namespace, 
 
     Factory.pipeline_input_assembly_state = Template.pipeline_input_assembly_state;
     Factory.pipeline_rasterization_state = Template.pipeline_rasterization_state;
+    if (Template.viewport_count > Frontend.Vk_GetMaxViewports())
+    {
+        LOG_FATAL(LogMaterialSubsystem, "[{}]: Material draws into [{}] viewports, but the device supports only [{}]. "
+            "Check LFrontendVk::Vk_SupportsViewportArrays before using it.", Template.identifier, Template.viewport_count, Frontend.Vk_GetMaxViewports())
+    }
+    Factory.pipeline_viewport_state = vk::PipelineViewportStateCreateInfo{
+        .viewportCount = Template.viewport_count,
+        .scissorCount = Template.viewport_count,
+        };
     // Factory.pipeline_multisample_state = Template.pipeline_multisample_state;
     //# TODO: Make the attachments part of the material template instead of deriving them from the shader.
     auto GetAuxiliaryColorFormat{[&]() -> std::optional<vk::Format>
@@ -892,7 +906,8 @@ Jafg::LMaterialRef Jafg::JMaterialSubsystem::GetMaterial(LPluginInfo Namespace, 
         return {};
     }};
     //# Depth only pipelines render without any color attachment. E.g. into the shadow atlas.
-    bool const bDepthOnly{Template.my_shader.Identifier == "Shaders/Jafg.Mesh.Shadow"};
+    bool const bDepthOnly{Template.my_shader.Identifier == "Shaders/Jafg.Mesh.Shadow"
+        || Template.my_shader.Identifier == "Shaders/Jafg.Mesh.ShadowViews"};
     //# Auxiliary targets are never multi sampled.
     if (GetAuxiliaryColorFormat() || bDepthOnly)
     {
@@ -1028,6 +1043,10 @@ Jafg::LMaterialRef Jafg::JMaterialSubsystem::GetMaterial(LPluginInfo Namespace, 
     Factory.stencil_attachment_format = vk::Format::eUndefined;
 
     Material.Pipeline = Factory.build(Frontend.Vk_GetDevice());
+    for (auto const& PushConstant: Shader.push_constant_iter())
+    {
+        Material.PushConstants.push_back(PushConstant.CxxName ? this->ShaderSubsystem->FindPushConstant(*PushConstant.CxxName) : nullptr);
+    }
     Cache.emplace(LString{Name}, Result);
     return Result;
 }

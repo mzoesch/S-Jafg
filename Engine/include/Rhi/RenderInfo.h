@@ -45,6 +45,19 @@ struct LRenderInfo
 
     vk::Viewport VkViewport;
     vk::Rect2D VkScissor;
+
+    //#
+    //# Records the barrier into #CommandBuffer. Unlike the surface, which records into its own command buffer of the
+    //# frame, this follows passes that are recorded into another one (e.g., on a worker thread).
+    //#
+    FORCEINLINE void TransitionImageLayout(vk::ImageMemoryBarrier2 const& Barrier) const
+    {
+        this->CommandBuffer.pipelineBarrier2(vk::DependencyInfo{
+            .dependencyFlags = {},
+            .imageMemoryBarrierCount = 1,
+            .pImageMemoryBarriers = &Barrier,
+            });
+    }
 };
 
 } /* ~Namespace Jafg */

@@ -53,8 +53,10 @@ public:
 
     virtual void OnGarbage(EJxxRecordTearDownReason Reason) override;
     virtual void ParentTick(f32 Dt) override;
-    //# Draws the mesh (skinned to the current pose) and then the child components.
-    virtual void Render(LActorRenderInfo const& Info) const override;
+    //# Skins the mesh to the current pose for the frame, adds it as a custom draw and then the draws of the children.
+    virtual void GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const override;
+    //# Draws the skinned mesh, without the parts a first-person viewer is inside of.
+    virtual void RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const override;
 
     //# ---------- Mesh ----------
 
@@ -149,8 +151,10 @@ private:
     void ReleaseFrameBuffers() noexcept;
     //# Whether #Info is drawn for a controller that looks out of a first-person eye of this actor.
     NODISCARD bool IsSeenFromInside(LActorRenderInfo const& Info) const noexcept;
-    //# @param Subset Null draws everything.
-    void DrawSkinned(LActorRenderInfo const& Info, LSkeletalMesh::LSubset const* Subset) const;
+    //# Skins the vertices of the frame of #Info to the current pose, if they are not yet. Once per frame.
+    void SkinForFrame(LRenderInfo const& Info) const;
+    //# Draws the vertices that #SkinForFrame skinned for the frame. @param Subset Null draws everything.
+    void DrawSkinned(LActorRenderInfo const& Info, LSkeletalMesh::LSubset const* Subset, LWorldTrans const& Transform) const;
 
     LSkeletalMeshRef Mesh;
     LMaterialInstanceRef MaterialInstance;

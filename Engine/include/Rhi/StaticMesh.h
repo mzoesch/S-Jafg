@@ -12,6 +12,9 @@ namespace Jafg
 {
 
 struct LRenderInfo;
+struct LActorRenderInfo;
+struct LDrawPacket;
+struct LPbrDrawPlan;
 struct LMaterialInstance;
 struct LPbrMaterialInstance;
 typedef rhi::shared_ref<LPbrMaterialInstance> LPbrMaterialInstanceRef;
@@ -203,6 +206,11 @@ struct LStaticMesh final
     //#
     ENGINE_API void Render(LActorRenderInfo const& Info, LWorldTrans const& Transform, LMaterialInstance const& Instance, rhi::resource_index_t PbrMaterial) const;
     ENGINE_API void DrawIndexed(LRenderInfo const& Info) const;
+    //#
+    //# Skips binding the buffers that the pass has already bound, while it tracks them (see LBoundMeshState). Draws the
+    //# instances of the views of #Info (see LActorRenderInfo::FirstInstance).
+    //#
+    ENGINE_API void DrawIndexed(LActorRenderInfo const& Info) const;
 
     NODISCARD FORCEINLINE constexpr LWorldAabb3 const& GetAabb() const noexcept { return this->Aabb; }
     //# Vertices of the convex hull in mesh space. Empty if not built, @see #HasConvex.
@@ -260,14 +268,27 @@ ENGINE_API void BindActorMeshMaterial(LActorRenderInfo const& Info, LWorldTrans 
 //# The pbr material (or #rhi::invalid_resource_index) is the bindless index that is pushed with the material instance.
 ENGINE_API void BindActorMeshMaterial(LActorRenderInfo const& Info, LWorldTrans const& Transform, LMaterialInstance const& Instance, rhi::resource_index_t PbrMaterial);
 //#
+//# The same with the model matrix of the transform. Binds only what differs from what the pass has bound, while it
+//# tracks it (see LBoundMeshState). The push constants are always pushed.
+//#
+ENGINE_API void BindActorMeshMaterial(LActorRenderInfo const& Info, LMat4F const& Model, LMaterialInstance const& Instance, rhi::resource_index_t PbrMaterial);
+//#
 //# Draws a mesh of an actor with its own pbr material: Right away with the planned materials (@see
 //# LPbrMaterialInstance::GetDrawPlan) if it is opaque, else queued into #LActorRenderInfo::TranslucentDraws if the
 //# draw defers them. #Draw has to bind the given instance (with the bindless index of the pbr material) and draw the
 //# mesh. It might be called later in the same draw of the world, so it must not refer to anything that does not live
 //# until then. #Center is the center of the bounds of the mesh in the world, by which the translucent draws are sorted.
 //#
-ENGINE_API void DrawWithPbrMaterial(LActorRenderInfo const& Info, LPbrMaterialInstanceRef const& Pbr, LWorldVec3 const& Center
+ENGINE_API void DrawWithPbrMaterial(LActorRenderInfo const& Info, LPbrMaterialInstance const& Pbr, LWorldVec3 const& Center
     , TFunction2<void(LActorRenderInfo const& Info, LMaterialInstance const& Instance)> Draw);
+//# The same with a plan that is already known, e.g., the one of a draw packet.
+ENGINE_API void DrawWithPbrMaterial(LActorRenderInfo const& Info, LPbrDrawPlan const& Plan, LWorldVec3 const& Center
+    , TFunction2<void(LActorRenderInfo const& Info, LMaterialInstance const& Instance)> Draw);
+//#
+//# Records a mesh draw (see LDrawPacket) into the pass of #Info: With the material that the pass prefers, else with the
+//# pbr material of the drawable (see #DrawWithPbrMaterial), else with the material instance it owns.
+//#
+ENGINE_API void RecordMeshDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet);
 //# The center of the bounds in mesh space in the world.
 NODISCARD ENGINE_API LWorldVec3 GetWorldCenter(LWorldAabb3 const& Aabb, LWorldTrans const& Transform) noexcept;
 

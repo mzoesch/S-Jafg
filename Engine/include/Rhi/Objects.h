@@ -283,7 +283,8 @@ struct LPushConstantProvider final
 {
     struct LActorInfo final
     {
-        LTransformF Transform;
+        //# The model matrix of the drawn actor mesh.
+        LMat4F const& Model;
         rhi::resource_index_t PbrMaterial;
     };
 

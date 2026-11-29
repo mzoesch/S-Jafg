@@ -304,9 +304,109 @@ void Jafg::LWorld::_UnregisterPersonaController(APersonaController* Ctrl)
     algo::erase_once(&this->PersonaControllers, Ctrl);
 }
 
+namespace
+{
+
+//# What the transform parent hands down to a component that a draw of the world starts at. Walks up the chain once.
+Jafg::LParentRenderInfo GetParentRenderInfoSlow(Jafg::AActorComponent const& Comp) noexcept
+{
+    if (auto const* Scene{Comp.As<Jafg::ASceneComponent>()})
+    {
+        return Scene->GetParentRenderInfoSlow();
+    }
+    return {};
+}
+
+} /* ~Namespace <Anonymous> */
+
+void Jafg::LWorld::GatherDraws(LRenderInfo const& Info, LDrawList& List) const
+{
+    STAT_FUNCTION()
+
+    LDrawGatherInfo const Gather{.Info = Info, .List = List};
+    for (auto& Obj: this->GetEmployees())
+    {
+        if (!Obj->IsA<AActor>())
+        {
+            continue;
+        }
+
+        AActor const* Actor{StaticCastChecked<AActor>(&*Obj)};
+        check(!Actor->_IsGarbage())
+        if (!Actor->AllowsRendering())
+        {
+            continue;
+        }
+        for (auto const& Comp: Actor->GetComponents())
+        {
+            if (Comp->ShouldRender())
+            {
+                /* Scene components gather their children themselves. */
+                Comp->GatherDraws(Gather, GetParentRenderInfoSlow(*Comp));
+            }
+        }
+    }
+
+    STAT_ZONE_VALUE(List.Packets.size())
+}
+
+void Jafg::LWorld::UploadPbrLights(LRenderInfo const& Info, LPbrLightUploadInfo const& Upload) const
+{
+    STAT_FUNCTION()
+    check(Upload.LightLimit > 0)
+
+    auto& LightSubsystem{*this->GetSubsystemChecked<JLightSubsystem>()};
+
+    rhi::object_range<SSBO::BindlessPbrLight> Lights{16, Upload.LightLimit};
+    for (auto* Light: LightSubsystem.GetLights())
+    {
+        check(Light->bCanEverAffectWorld)
+        if (Light->bEnabled && Light->Intensity > 0.0f)
+        {
+            auto& DeviceLight{Lights->emplace_back(::MakeDeviceLight(*Light))};
+            if (Upload.Shadows)
+            {
+                auto const Views{Upload.Shadows->FindViews(*Light)};
+                DeviceLight.Shadow = Views.First;
+                DeviceLight.ShadowCount = Views.Count;
+            }
+        }
+    }
+    if (Lights->empty())
+    {
+        //# The descriptor range must never be empty. The shader skips lights without intensity.
+        Lights->push_back({});
+    }
+    Lights.upload_and_update(Info.Frontend.Vk_GetDevice()
+        , Upload.Set
+        , SSBO::BindlessPbrLight::LightBinding
+        , Upload.LightBuffer
+        );
+
+    //# The shadow views share the set of the lights. Every binding of it has to be valid.
+    check(Upload.ShadowViewLimit > 0)
+    rhi::object_range<SSBO::PbrShadowView> ShadowViews{4, Upload.ShadowViewLimit};
+    if (Upload.Shadows)
+    {
+        auto const& Views{Upload.Shadows->GetDeviceViews()};
+        ShadowViews->insert(ShadowViews->end(), Views.begin(), Views.end());
+    }
+    if (ShadowViews->empty())
+    {
+        //# The descriptor range must never be empty. No light references this view.
+        ShadowViews->push_back({});
+    }
+    ShadowViews.upload_and_update(Info.Frontend.Vk_GetDevice()
+        , Upload.Set
+        , SSBO::BindlessPbrLight::ShadowViewBinding
+        , Upload.ShadowViewBuffer
+        );
+}
+
 void Jafg::LWorld::Draw(LRenderInfo const& Info, DrawInfo DrawInfo) const
 {
     STAT_FUNCTION()
+    [[maybe_unused]] u64 const DrawCallsBefore{STAT_GET_DRAW_CALLS()};
 
     check(!DrawInfo.SharedSets.contains(SSBO::BindlessPbrMaterial::name()))
     DrawInfo.SharedSets.emplace(UBO::Bindless::name(), Info.TextureSubsystem.Vk_GetBindlessTextureArrayDescriptorSet());
@@ -382,62 +482,16 @@ void Jafg::LWorld::Draw(LRenderInfo const& Info, DrawInfo DrawInfo) const
         }
     }
 
-    if (DrawInfo.PbrLightLimit > 0)
-    {
-        auto& LightSubsystem{*this->GetSubsystemChecked<JLightSubsystem>()};
-
-        rhi::object_range<SSBO::BindlessPbrLight> Lights{16, DrawInfo.PbrLightLimit};
-        for (auto* Light: LightSubsystem.GetLights())
-        {
-            check(Light->bCanEverAffectWorld)
-            if (Light->bEnabled && Light->Intensity > 0.0f)
-            {
-                auto& DeviceLight{Lights->emplace_back(::MakeDeviceLight(*Light))};
-                if (DrawInfo.Shadows)
-                {
-                    auto const Views{DrawInfo.Shadows->FindViews(*Light)};
-                    DeviceLight.Shadow = Views.First;
-                    DeviceLight.ShadowCount = Views.Count;
-                }
-            }
-        }
-        if (Lights->empty())
-        {
-            //# The descriptor range must never be empty. The shader skips lights without intensity.
-            Lights->push_back({});
-        }
-        Lights.upload_and_update(Info.Frontend.Vk_GetDevice()
-            , DrawInfo.SharedSets.at(SSBO::BindlessPbrLight::name())
-            , SSBO::BindlessPbrLight::LightBinding
-            , *DrawInfo.SharedBuffers.at(SSBO::BindlessPbrLight::name())
-            );
-
-        //# The shadow views share the set of the lights. Every binding of it has to be valid.
-        check(DrawInfo.PbrShadowViewLimit > 0)
-        rhi::object_range<SSBO::PbrShadowView> ShadowViews{4, DrawInfo.PbrShadowViewLimit};
-        if (DrawInfo.Shadows)
-        {
-            auto const& Views{DrawInfo.Shadows->GetDeviceViews()};
-            ShadowViews->insert(ShadowViews->end(), Views.begin(), Views.end());
-        }
-        if (ShadowViews->empty())
-        {
-            //# The descriptor range must never be empty. No light references this view.
-            ShadowViews->push_back({});
-        }
-        ShadowViews.upload_and_update(Info.Frontend.Vk_GetDevice()
-            , DrawInfo.SharedSets.at(SSBO::BindlessPbrLight::name())
-            , SSBO::BindlessPbrLight::ShadowViewBinding
-            , *DrawInfo.SharedBuffers.at(SSBO::PbrShadowView::name())
-            );
-    }
-
     ActorInfo.CommandBuffer.setPolygonModeEXT(ActorInfo.DefaultPerspectivePolygonMode);
 
+    /* The draws of the frame, unless only some of the world is drawn. */
+    LDrawList FilteredList;
+    LDrawList const* List{DrawInfo.DrawList};
     if (DrawInfo.ComponentFilter)
     {
         check(!DrawInfo.Filter && "Filters are mutually exclusive.")
         check(!DrawInfo.ComponentFilter->empty())
+        LDrawGatherInfo const Gather{.Info = Info, .List = FilteredList};
         for (AActorComponent const* Comp: *DrawInfo.ComponentFilter)
         {
             check(Comp)
@@ -445,14 +499,16 @@ void Jafg::LWorld::Draw(LRenderInfo const& Info, DrawInfo DrawInfo) const
             check(&Comp->GetOwningActor().GetOuter() == this)
             if (Comp->ShouldRender())
             {
-                /* Scene components render their children themselves. */
-                Comp->Render(ActorInfo);
+                /* Scene components gather their children themselves. */
+                Comp->GatherDraws(Gather, GetParentRenderInfoSlow(*Comp));
             }
         }
+        List = &FilteredList;
     }
     else if (DrawInfo.Filter)
     {
         check(!DrawInfo.Filter->empty())
+        LDrawGatherInfo const Gather{.Info = Info, .List = FilteredList};
         for (auto* Actor: *DrawInfo.Filter)
         {
             check(!Actor->_IsGarbage())
@@ -461,47 +517,115 @@ void Jafg::LWorld::Draw(LRenderInfo const& Info, DrawInfo DrawInfo) const
             {
                 if (Comp->ShouldRender())
                 {
-                    Comp->Render(ActorInfo);
+                    Comp->GatherDraws(Gather, GetParentRenderInfoSlow(*Comp));
                 }
             }
         }
+        List = &FilteredList;
+    }
+    else if (!List)
+    {
+        this->GatherDraws(Info, FilteredList);
+        List = &FilteredList;
+    }
+    check(List)
+
+    /* Mesh draws bind only what changed since the last one. Custom draws bind what they want, untracked. */
+    auto& Bound{ActorInfo.Bound};
+    Bound = {.bTrack = true, .PolygonMode = ActorInfo.DefaultPerspectivePolygonMode};
+    auto Record{[&ActorInfo, &Bound](LDrawPacket const& Packet)
+    {
+        if (Packet.IsCustom())
+        {
+            check(Packet.Component)
+            Bound.bTrack = false;
+            Packet.Component->RecordCustomDraw(ActorInfo, Packet);
+            Bound = {.bTrack = true};
+        }
+        else
+        {
+            RecordMeshDraw(ActorInfo, Packet);
+        }
+    }};
+
+    if (DrawInfo.MultiView)
+    {
+        auto const& Multi{*DrawInfo.MultiView};
+        check(DrawInfo.Instance && "Only a preferred material can pick the view of an instance.")
+        check(Multi.ViewProjs.size() == Multi.Viewports.size() && Multi.ViewProjs.size() == Multi.Scissors.size())
+
+        /* As many views at once as the pipeline has viewports. Every one of them has to be set. */
+        u32 const BatchSize{DrawInfo.Instance->Material->Template.viewport_count};
+        check(BatchSize > 1 && BatchSize <= 64 && "The views of a draw are a mask of 64 bits.")
+        TArray<LCullVolume> Volumes;
+        Volumes.reserve(Multi.ViewProjs.size());
+        for (LMat4F const& ViewProj: Multi.ViewProjs)
+        {
+            Volumes.push_back(LCullVolume::FromViewProj(ViewProj));
+        }
+        TArray<vk::Viewport> Viewports(BatchSize);
+        TArray<vk::Rect2D> Scissors(BatchSize);
+
+        for (u32 First{0}; First < Volumes.size(); First += BatchSize)
+        {
+            u32 const Count{static_cast<u32>(maths::min<std::size_t>(BatchSize, Volumes.size() - First))};
+            for (u32 Idx{0}; Idx < BatchSize; ++Idx)
+            {
+                /* Unused viewports repeat the last view. Nothing is drawn into them. */
+                Viewports[Idx] = Multi.Viewports[First + maths::min(Idx, Count - 1)];
+                Scissors[Idx] = Multi.Scissors[First + maths::min(Idx, Count - 1)];
+            }
+            ActorInfo.CommandBuffer.setViewport(0, Viewports);
+            ActorInfo.CommandBuffer.setScissor(0, Scissors);
+            ActorInfo.ViewportBase = Multi.FirstView + First;
+
+            u64 const AllViews{Count == 64 ? ~0ull : (1ull << Count) - 1ull};
+            for (LDrawPacket const& Packet: List->Packets)
+            {
+                u64 Views{AllViews};
+                if (!Packet.Bounds.empty())
+                {
+                    Views = 0;
+                    for (u32 View{0}; View < Count; ++View)
+                    {
+                        if (Volumes[First + View].Intersects(Packet.Bounds))
+                        {
+                            Views |= 1ull << View;
+                        }
+                    }
+                }
+                /* One instanced draw per contiguous range of views. Usually there is only one. */
+                while (Views)
+                {
+                    u32 const Begin{static_cast<u32>(std::countr_zero(Views))};
+                    u32 const Length{static_cast<u32>(std::countr_one(Views >> Begin))};
+                    ActorInfo.FirstInstance = Multi.FirstView + First + Begin;
+                    ActorInfo.InstanceCount = Length;
+                    Record(Packet);
+                    Views &= ~(((Length == 64 ? ~0ull : (1ull << Length) - 1ull)) << Begin);
+                }
+            }
+        }
+        ActorInfo.FirstInstance = 0;
+        ActorInfo.InstanceCount = 1;
+        ActorInfo.ViewportBase = 0;
     }
     else
     {
-        for (auto& Obj: this->GetEmployees())
+        /* Everything outside of what this pass can see is skipped. */
+        LCullVolume const Volume{DrawInfo.FrustumOverride
+            ? LCullVolume::FromFrustum(*DrawInfo.FrustumOverride)
+            : LCullVolume::FromViewProj(ActorInfo.WorldData.Proj * ActorInfo.WorldData.View)};
+        for (LDrawPacket const& Packet: List->Packets)
         {
-            if (!Obj->IsA<AActor>())
+            if (!Packet.Bounds.empty() && !Volume.Intersects(Packet.Bounds))
             {
                 continue;
             }
-
-            AActor const* Actor{StaticCastChecked<AActor>(&*Obj)};
-            check(!Actor->_IsGarbage())
-            if (Actor->AllowsRendering())
-            {
-                for (auto const& Comp: Actor->GetComponents())
-                {
-                    if (Comp->ShouldRender())
-                    {
-                        Comp->Render(ActorInfo);
-                    }
-
-                    continue;
-                }
-            }
-
-            // if
-            // (
-            //        Actor->IsRendererComponentValid()
-            //     && Actor->GetRendererComponent()->Cull(CornersSpan) == false
-            // )
-            // {
-            //     Actor->GetRendererComponent()->Draw(Viewport, Eye);
-            // }
-
-            continue;
+            Record(Packet);
         }
     }
+    Bound = {};
 
     //# The skybox cannot be rendered with any other material than its own.
     if (this->Skybox && !!this->Skybox->GetSkyboxTexture() && !DrawInfo.Filter && !DrawInfo.ComponentFilter && !DrawInfo.Instance)
@@ -518,10 +642,13 @@ void Jafg::LWorld::Draw(LRenderInfo const& Info, DrawInfo DrawInfo) const
         {
             DrawInfo.Translucency->Prepare(ActorInfo);
         }
+        /* Every translucent draw binds through the tracked functions. */
+        Bound = {.bTrack = true};
         for (auto& Translucent: ActorInfo.TranslucentDraws)
         {
             Translucent.Draw(ActorInfo, nullptr);
         }
+        Bound = {};
         ActorInfo.TranslucentDraws.clear();
     }
 
@@ -533,6 +660,8 @@ void Jafg::LWorld::Draw(LRenderInfo const& Info, DrawInfo DrawInfo) const
             F(ActorInfo);
         }
     }
+
+    STAT_ZONE_VALUE(STAT_GET_DRAW_CALLS() - DrawCallsBefore)
 }
 
 std::expected<Jafg::APersonaController*,LString> Jafg::LWorld::Login(LTransientPersona Persona)

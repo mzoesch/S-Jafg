@@ -291,8 +291,26 @@ bool Jafg::ASkeletalMeshComponent::IsSeenFromInside(LActorRenderInfo const& Info
     return Eye && Eye->bFirstPerson && Eye->IsOwningActorValid() && &Eye->GetOwningActor() == &this->GetOwningActor();
 }
 
-void Jafg::ASkeletalMeshComponent::Render(LActorRenderInfo const& Info) const
+void Jafg::ASkeletalMeshComponent::GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const
 {
+    LWorldTrans const Transform{this->GetWorldTransform(Parent)};
+    if (this->Mesh && this->Mesh->IsOnDevice() && this->bPoseValid)
+    {
+        this->SkinForFrame(Gather.Info);
+        Gather.List.Packets.push_back({
+            .Bounds = this->Aabb.empty() ? maths::identity<LWorldAabb3> : this->Aabb.apply(Transform),
+            .Transform = Transform,
+            .Center = GetWorldCenter(this->Aabb, Transform),
+            .Component = this,
+            });
+    }
+
+    this->GatherChildDraws(Gather, Transform);
+}
+
+void Jafg::ASkeletalMeshComponent::RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const
+{
+    /* The pose cannot change between gathering and recording. */
     if (this->Mesh && this->Mesh->IsOnDevice() && this->bPoseValid)
     {
         LSkeletalMesh::LSubset const* Subset{};
@@ -321,14 +339,12 @@ void Jafg::ASkeletalMeshComponent::Render(LActorRenderInfo const& Info) const
 
         if (bDraw)
         {
-            this->DrawSkinned(Info, Subset);
+            this->DrawSkinned(Info, Subset, Packet.Transform);
         }
     }
-
-    Super::Render(Info);
 }
 
-void Jafg::ASkeletalMeshComponent::DrawSkinned(LActorRenderInfo const& Info, LSkeletalMesh::LSubset const* Subset) const
+void Jafg::ASkeletalMeshComponent::SkinForFrame(LRenderInfo const& Info) const
 {
     STAT_FUNCTION()
     check(this->Mesh && this->bPoseValid)
@@ -363,16 +379,26 @@ void Jafg::ASkeletalMeshComponent::DrawSkinned(LActorRenderInfo const& Info, LSk
         }
         Frame.SkinnedVersion = this->PoseVersion;
     }
+}
 
-    LWorldTrans const Transform{this->GetWorldTransformSlow()};
+void Jafg::ASkeletalMeshComponent::DrawSkinned(LActorRenderInfo const& Info, LSkeletalMesh::LSubset const* Subset, LWorldTrans const& Transform) const
+{
+    STAT_FUNCTION()
+    check(this->Mesh && this->bPoseValid)
+    check(Info.Frame < this->FrameBuffers.size())
+
+    LFrameBuffer const& Frame{this->FrameBuffers[Info.Frame]};
+    check(*Frame.Vertices && Frame.SkinnedVersion == this->PoseVersion && "Not skinned for this frame. See SkinForFrame.")
+
     rhi::resource_index_t const PbrIndex{this->PbrMaterialInstance ? this->PbrMaterialInstance->GetBindlessIndex() : rhi::invalid_resource_index};
     /* Called later in the same draw of the world if translucent. The skinned vertices of the frame stay until then. */
     auto Draw{[this, Subset, Transform, PbrIndex, Vertices=Frame.Vertices.get_buffer()](LActorRenderInfo const& Info, LMaterialInstance const& Instance)
     {
         BindActorMeshMaterial(Info, Transform, Instance, PbrIndex);
 
-        Info.CommandBuffer.setPolygonModeEXT(Info.DefaultPerspectivePolygonMode);
+        Info.SetPolygonMode(Info.DefaultPerspectivePolygonMode);
         Info.CommandBuffer.bindVertexBuffers(0, Vertices, {0});
+        Info.Bound.VertexBuffer = Vertices;
         for (auto Idx{0uz}; Idx < this->Mesh->Primitives.size(); ++Idx)
         {
             auto const& Primitive{this->Mesh->Primitives[Idx]};
@@ -383,14 +409,17 @@ void Jafg::ASkeletalMeshComponent::DrawSkinned(LActorRenderInfo const& Info, LSk
                 continue;
             }
             Info.CommandBuffer.bindIndexBuffer(Indices, 0, vk::IndexType::eUint32);
-            Info.CommandBuffer.drawIndexed(IndexCount, 1, 0, static_cast<i32>(Primitive.FirstVertex), 0);
+            Info.Bound.IndexBuffer = Indices;
+            /* Instanced only when drawn into several views at once. */
+            Info.CommandBuffer.drawIndexed(IndexCount, Info.InstanceCount, 0, static_cast<i32>(Primitive.FirstVertex), Info.FirstInstance);
+            STAT_COUNT_DRAW_CALLS(1)
         }
     }};
 
     auto const& Preferred{GetPreferredMaterialInstance(Info, this->MaterialInstance.get())};
     if (this->PbrMaterialInstance.get() && this->MaterialInstance.get() == &Preferred)
     {
-        DrawWithPbrMaterial(Info, this->PbrMaterialInstance, GetWorldCenter(this->Aabb, Transform), std::move(Draw));
+        DrawWithPbrMaterial(Info, *this->PbrMaterialInstance, GetWorldCenter(this->Aabb, Transform), std::move(Draw));
     }
     else
     {

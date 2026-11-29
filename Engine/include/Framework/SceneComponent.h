@@ -58,13 +58,23 @@ public:
     //# Jafg internal method. Do not use. Ticks this component (if it wants to) and then its children.
     void _TickHierarchy(f32 Dt);
 
-    virtual void Render(LActorRenderInfo const& Info) const override
+    //#
+    //# Gathers the draws of the children. Overrides that draw something themselves should call #GatherChildDraws with
+    //# the world transform they already know.
+    //#
+    virtual void GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const override
     {
+        this->GatherChildDraws(Gather, this->GetWorldTransform(Parent));
+    }
+    //# Gathers the draws of the children that want to be rendered. @param WorldTransform The one of this component.
+    void GatherChildDraws(LDrawGatherInfo const& Gather, LWorldTrans const& WorldTransform) const
+    {
+        LParentRenderInfo const Self{.WorldTransform = WorldTransform};
         for (auto const& Child: this->Children)
         {
             if (Child->ShouldRender())
             {
-                Child->Render(Info);
+                Child->GatherDraws(Gather, Self);
             }
         }
     }
@@ -155,15 +165,34 @@ public:
     //#
     NODISCARD LWorldTrans GetWorldTransformSlow() const noexcept
     {
-        LWorldTrans Result{this->LocalTransform};
         if (auto const* TransformParent{this->GetTransformParent()})
         {
-            LWorldTrans P{TransformParent->GetWorldTransformSlow()};
-            Result.t = P.r * (P.s * Result.t) + P.t;
-            Result.r = P.r * Result.r;
-            Result.s *= P.s;
+            return ApplyParentTransform(TransformParent->GetWorldTransformSlow(), this->LocalTransform);
         }
-        return Result;
+        return this->LocalTransform;
+    }
+    //# The same as #GetWorldTransformSlow, but from the world transform of the transform parent that is already known.
+    NODISCARD FORCEINLINE LWorldTrans GetWorldTransform(LParentRenderInfo const& Parent) const noexcept
+    {
+        return ApplyParentTransform(Parent.WorldTransform, this->LocalTransform);
+    }
+    //# What the transform parent hands down to this component when rendering. Walks up the chain once.
+    NODISCARD LParentRenderInfo GetParentRenderInfoSlow() const noexcept
+    {
+        if (auto const* TransformParent{this->GetTransformParent()})
+        {
+            return {.WorldTransform = TransformParent->GetWorldTransformSlow()};
+        }
+        return {};
+    }
+    //# The world transform of a child with the given local transform under a parent with the given world transform.
+    NODISCARD static FORCEINLINE LWorldTrans ApplyParentTransform(LWorldTrans const& Parent, LWorldTrans const& Local) noexcept
+    {
+        return LWorldTrans{
+            .t = Parent.r * (Parent.s * Local.t) + Parent.t,
+            .r = Parent.r * Local.r,
+            .s = Local.s * Parent.s,
+            };
     }
     NODISCARD LWorldVec3 GetWorldTranslationSlow() const noexcept
     {

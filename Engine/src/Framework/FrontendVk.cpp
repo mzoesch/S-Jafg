@@ -51,6 +51,21 @@
 
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
+namespace Jafg::App
+{
+
+ENGINE_API LProgramParameter VkAdditionalInstanceLayerExtensions{{
+    .Identifier = "Jafg.VkAdditionalInstanceLayerExtensions",
+    .Description = "Additional Vulkan instance layer extensions to load.",
+    .Flags = EProgramParameterBits::List,
+    }};
+ENGINE_API LProgramParameter VkDisableValidationLayers{{
+    .Identifier = "Jafg.VkDisableValidationLayers",
+    .Description = "Disables Vulkan validation layers. Enabled by default in non-shipping builds. Alternatively use VK_LOADER_LAYERS_DISABLE=VK_LAYER_KHRONOS_validation.",
+    }};
+
+} /* ~Namespace Jafg::App */
+
 namespace
 {
 
@@ -1273,53 +1288,56 @@ void Jafg::LFrontendVk::Vk_FetchAndCheckInstanceLayers()
     check(Result.has_value())
     this->Vk_AvailableInstanceLayers = std::move(*Result);
     LOG_VERBOSE(LogVulkan, "Available Vulkan instance layers:")
-    for (auto const& Layer : this->Vk_AvailableInstanceLayers)
+    for (auto const& Layer: this->Vk_AvailableInstanceLayers)
     {
         LOG_VERBOSE(LogVulkan, "    {} spec[{}]", LStringView{Layer.layerName}, Layer.specVersion)
     }
 
 #if !JAFG_IN_SHIPPING
-    if (algo::contains(this->Vk_AvailableInstanceLayers, "VK_LAYER_KHRONOS_validation"sv, [](vk::LayerProperties const& Layer)
+    if (!App::GetCommandLineArgument(App::VkDisableValidationLayers))
+    {
+        if (!algo::contains(this->Vk_AvailableInstanceLayers, "VK_LAYER_KHRONOS_validation"sv, [](vk::LayerProperties const& Layer)
         {
             return LStringView{Layer.layerName};
-        }) == false)
-    {
-        LOG_WARNING(LogVulkan, "No such layer [VK_LAYER_KHRONOS_validation]. Validation layers will be disabled.")
-    }
-    else
-    {
-        if (algo::contains(this->Vk_RequiredInstanceLayers, "VK_LAYER_KHRONOS_validation"sv) == false)
+        }))
         {
-            this->Vk_RequiredInstanceLayers.emplace_back("VK_LAYER_KHRONOS_validation"sv);
+            LOG_INFO(LogVulkan, "[VK_LAYER_KHRONOS_validation]: No such layer. Validation layers will be disabled.")
+        }
+        else
+        {
+            if (!algo::contains(this->Vk_RequiredInstanceLayers, "VK_LAYER_KHRONOS_validation"sv))
+            {
+                this->Vk_RequiredInstanceLayers.emplace_back("VK_LAYER_KHRONOS_validation"sv);
+            }
         }
     }
 #endif /* !JAFG_IN_SHIPPING */
 
-    // if (algo::contains(this->Vk_AvailableInstanceLayers, "VK_LAYER_RENDERDOC_Capture", [](vk::LayerProperties const& Layer)
-    // {
-    //     return LStringView{Layer.layerName};
-    // }) == false)
-    // {
-    //     LOG_WARNING(LogVulkan, "No such layer [VK_LAYER_RENDERDOC_Capture]. Validation layers will be disabled.")
-    // }
-    // else
-    // {
-    //     if (algo::contains(this->Vk_RequiredInstanceLayers, "VK_LAYER_RENDERDOC_Capture") == false)
-    //     {
-    //         this->Vk_RequiredInstanceLayers.emplace_back("VK_LAYER_RENDERDOC_Capture");
-    //     }
-    // }
+    if (auto* List{App::GetCommandLineArgument(App::VkAdditionalInstanceLayerExtensions)})
+    {
+        for (LString const& Layer: List->GetList())
+        {
+            if (!algo::contains(this->Vk_RequiredInstanceLayers, Layer))
+            {
+                this->Vk_RequiredInstanceLayers.emplace_back(Layer);
+            }
+            else
+            {
+                LOG_VERBOSE(LogVulkan, "[{}]: Instance layer already in required list. Skipping.", Layer)
+            }
+        }
+    }
 
     LOG_VERBOSE(LogVulkan, "Required Vulkan instance layers:")
-    for (auto const& Layer : this->Vk_RequiredInstanceLayers)
+    for (auto const& Layer: this->Vk_RequiredInstanceLayers)
     {
         LOG_VERBOSE(LogVulkan, "    {}", Layer)
     }
 
-    for (LString const& Layer : this->Vk_RequiredInstanceLayers)
+    for (LString const& Layer: this->Vk_RequiredInstanceLayers)
     {
-        bool bFound{ false };
-        for (auto const& AvailableLayer : this->Vk_AvailableInstanceLayers)
+        bool bFound{};
+        for (auto const& AvailableLayer: this->Vk_AvailableInstanceLayers)
         {
             if (Layer == AvailableLayer.layerName)
             {
@@ -1328,9 +1346,9 @@ void Jafg::LFrontendVk::Vk_FetchAndCheckInstanceLayers()
             }
         }
 
-        if (bFound == false)
+        if (!bFound)
         {
-            panicMsgf("Required Vulkan instance layer [{}] is not available.", Layer)
+            LOG_FATAL(LogVulkan, "[{}]: No such vulkan instance layer.", Layer)
         }
     }
     LOG_VERBOSE(LogVulkan, "All required instance layers are available. Proceeding.")
@@ -1750,37 +1768,57 @@ void Jafg::LFrontendVk::Vk_CreateLogicalDevice(LSurface const& QuerySurface)
         panic("Failed to find a suitable present queue family index.")
     }
 
+    /* The descriptor indexing features are part of the ones of Vulkan 1.2. Both must not be chained at once. */
     auto AvailableFeatures{this->Vk_PhysicalDevice.getFeatures2<
       vk::PhysicalDeviceFeatures2
     , vk::PhysicalDeviceVulkan11Features
+    , vk::PhysicalDeviceVulkan12Features
     , vk::PhysicalDeviceVulkan13Features
     , vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
-    , vk::PhysicalDeviceExtendedDynamicState3FeaturesEXT
-    , vk::PhysicalDeviceDescriptorIndexingFeatures>()};
+    , vk::PhysicalDeviceExtendedDynamicState3FeaturesEXT>()};
     auto& A1{AvailableFeatures.get<vk::PhysicalDeviceFeatures2>()};
     auto& A2{AvailableFeatures.get<vk::PhysicalDeviceVulkan11Features>()};
     auto& A3{AvailableFeatures.get<vk::PhysicalDeviceVulkan13Features>()};
     auto& A4{AvailableFeatures.get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>()};
     auto& A5{AvailableFeatures.get<vk::PhysicalDeviceExtendedDynamicState3FeaturesEXT>()};
-    auto& A6{AvailableFeatures.get<vk::PhysicalDeviceDescriptorIndexingFeatures>()};
+    auto& A6{AvailableFeatures.get<vk::PhysicalDeviceVulkan12Features>()};
+
+    //#
+    //# Optional: Drawing into several viewports at once, with the vertex shader picking one per instance. E.g., all
+    //# views of the shadow atlas in a single pass. @see Vk_SupportsViewportArrays
+    //#
+    this->Vk_bViewportArrays = A1.features.multiViewport && A6.shaderOutputViewportIndex
+        && this->Vk_PhysicalDevice.getProperties().limits.maxViewports > 1;
+    this->Vk_MaxViewports = this->Vk_bViewportArrays ? this->Vk_PhysicalDevice.getProperties().limits.maxViewports : 1u;
+    LOG_VERBOSE(LogVulkan, "Viewport arrays are [{}] (up to [{}] viewports)."
+        , this->Vk_bViewportArrays ? "supported" : "not supported", this->Vk_MaxViewports)
 
     typedef vk::StructureChain<
           vk::PhysicalDeviceFeatures2
         , vk::PhysicalDeviceVulkan11Features
+        , vk::PhysicalDeviceVulkan12Features
         , vk::PhysicalDeviceVulkan13Features
         , vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
         , vk::PhysicalDeviceExtendedDynamicState3FeaturesEXT
-        , vk::PhysicalDeviceDescriptorIndexingFeatures
         > RequiredFeaturesChain;
     RequiredFeaturesChain FeaturesChain{
             /* vk::PhysicalDeviceFeatures2 */ {.features = {
                 /* Translucent pbr materials blend what they let through per color channel. */
                 .dualSrcBlend = vk::True,
                 .fillModeNonSolid = vk::True,
+                .multiViewport = this->Vk_bViewportArrays ? vk::True : vk::False,
                 .samplerAnisotropy = vk::True,
             }},
             /* vk::PhysicalDeviceVulkan11Features */{
                 .shaderDrawParameters = vk::True
+            },
+            /* vk::PhysicalDeviceVulkan12Features */{
+                .shaderSampledImageArrayNonUniformIndexing = vk::True,
+                .descriptorBindingSampledImageUpdateAfterBind = vk::True,
+                .descriptorBindingPartiallyBound = vk::True,
+                .descriptorBindingVariableDescriptorCount = vk::True,
+                .runtimeDescriptorArray = vk::True,
+                .shaderOutputViewportIndex = this->Vk_bViewportArrays ? vk::True : vk::False,
             },
             /* vk::PhysicalDeviceVulkan13Features */{
                 .synchronization2 = vk::True, .dynamicRendering = vk::True
@@ -1791,20 +1829,13 @@ void Jafg::LFrontendVk::Vk_CreateLogicalDevice(LSurface const& QuerySurface)
             /* vk::PhysicalDeviceExtendedDynamicState3FeaturesEXT */{
                 .extendedDynamicState3PolygonMode = vk::True,
             },
-            /* vk::PhysicalDeviceDescriptorIndexingFeatures */{
-                .shaderSampledImageArrayNonUniformIndexing = vk::True,
-                .descriptorBindingSampledImageUpdateAfterBind = vk::True,
-                .descriptorBindingPartiallyBound = vk::True,
-                .descriptorBindingVariableDescriptorCount = vk::True,
-                .runtimeDescriptorArray = vk::True,
-            },
         };
     auto& R1{FeaturesChain.get<vk::PhysicalDeviceFeatures2>()};
     auto& R2{FeaturesChain.get<vk::PhysicalDeviceVulkan11Features>()};
     auto& R3{FeaturesChain.get<vk::PhysicalDeviceVulkan13Features>()};
     auto& R4{FeaturesChain.get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>()};
     auto& R5{FeaturesChain.get<vk::PhysicalDeviceExtendedDynamicState3FeaturesEXT>()};
-    auto& R6{FeaturesChain.get<vk::PhysicalDeviceDescriptorIndexingFeatures>()};
+    auto& R6{FeaturesChain.get<vk::PhysicalDeviceVulkan12Features>()};
 
     #ifdef ASSERT_FEATURE
         #error "ASSERT_FEATURE is defined."
@@ -1818,11 +1849,11 @@ void Jafg::LFrontendVk::Vk_CreateLogicalDevice(LSurface const& QuerySurface)
     ASSERT_FEATURE(A3, R3, &vk::PhysicalDeviceVulkan13Features::dynamicRendering)
     ASSERT_FEATURE(A4, R4, &vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT::extendedDynamicState)
     ASSERT_FEATURE(A5, R5, &vk::PhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3PolygonMode)
-    ASSERT_FEATURE(A6, R6, &vk::PhysicalDeviceDescriptorIndexingFeatures::shaderSampledImageArrayNonUniformIndexing)
-    ASSERT_FEATURE(A6, R6, &vk::PhysicalDeviceDescriptorIndexingFeatures::descriptorBindingSampledImageUpdateAfterBind)
-    ASSERT_FEATURE(A6, R6, &vk::PhysicalDeviceDescriptorIndexingFeatures::descriptorBindingPartiallyBound)
-    ASSERT_FEATURE(A6, R6, &vk::PhysicalDeviceDescriptorIndexingFeatures::descriptorBindingVariableDescriptorCount)
-    ASSERT_FEATURE(A6, R6, &vk::PhysicalDeviceDescriptorIndexingFeatures::runtimeDescriptorArray)
+    ASSERT_FEATURE(A6, R6, &vk::PhysicalDeviceVulkan12Features::shaderSampledImageArrayNonUniformIndexing)
+    ASSERT_FEATURE(A6, R6, &vk::PhysicalDeviceVulkan12Features::descriptorBindingSampledImageUpdateAfterBind)
+    ASSERT_FEATURE(A6, R6, &vk::PhysicalDeviceVulkan12Features::descriptorBindingPartiallyBound)
+    ASSERT_FEATURE(A6, R6, &vk::PhysicalDeviceVulkan12Features::descriptorBindingVariableDescriptorCount)
+    ASSERT_FEATURE(A6, R6, &vk::PhysicalDeviceVulkan12Features::runtimeDescriptorArray)
     #undef ASSERT_FEATURE
 
     f32 QueuePriority{ 1.0f };

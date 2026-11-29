@@ -279,7 +279,6 @@ void Jafg::LRenderTarget::CopySceneColor(LRenderInfo const& Info) const
     check(this->HasTranslucency())
     check(!this->Running.bRendering)
 
-    auto& Surface{Info.Surface};
     auto const& Command{Info.CommandBuffer};
 
     auto Range{[](u32 BaseMip, u32 Mips) -> vk::ImageSubresourceRange
@@ -303,7 +302,7 @@ void Jafg::LRenderTarget::CopySceneColor(LRenderInfo const& Info) const
     }};
 
     /* Translucent draws of the last frame might still sample the copy. Its previous content is never needed. */
-    Surface.Vk_TransitionImageLayout({
+    Info.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
         .srcAccessMask = {},
         .dstStageMask = vk::PipelineStageFlagBits2::eTransfer,
@@ -321,7 +320,7 @@ void Jafg::LRenderTarget::CopySceneColor(LRenderInfo const& Info) const
     vk::Image const Source{bFromResolved ? *this->ResolvedTarget->Image : *this->MsaaTarget.Image};
     /* Both are attachments of the rendering, the resolved one as its resolve attachment. */
     constexpr vk::ImageLayout SourceLayout{vk::ImageLayout::eColorAttachmentOptimal};
-    Surface.Vk_TransitionImageLayout({
+    Info.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
         .dstStageMask = vk::PipelineStageFlagBits2::eTransfer,
@@ -349,7 +348,7 @@ void Jafg::LRenderTarget::CopySceneColor(LRenderInfo const& Info) const
     }
 
     /* The rendering continues into the source afterward. */
-    Surface.Vk_TransitionImageLayout({
+    Info.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
         .srcAccessMask = {},
         .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -367,7 +366,7 @@ void Jafg::LRenderTarget::CopySceneColor(LRenderInfo const& Info) const
     i32 Height{static_cast<i32>(this->Extent.height)};
     for (u32 Mip{1}; Mip < this->SceneColorMipLevels; ++Mip)
     {
-        Surface.Vk_TransitionImageLayout({
+        Info.TransitionImageLayout({
             .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
             .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
             .dstStageMask = vk::PipelineStageFlagBits2::eTransfer,
@@ -398,7 +397,7 @@ void Jafg::LRenderTarget::CopySceneColor(LRenderInfo const& Info) const
     /* All but the last mip are sources by now. */
     if (this->SceneColorMipLevels > 1)
     {
-        Surface.Vk_TransitionImageLayout({
+        Info.TransitionImageLayout({
             .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
             .srcAccessMask = {},
             .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
@@ -411,7 +410,7 @@ void Jafg::LRenderTarget::CopySceneColor(LRenderInfo const& Info) const
             .subresourceRange = Range(0, this->SceneColorMipLevels - 1),
             });
     }
-    Surface.Vk_TransitionImageLayout({
+    Info.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
         .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
         .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
@@ -430,7 +429,6 @@ void Jafg::LRenderTarget::InterruptRendering(LRenderInfo const& Info, TFunction2
     check(this->Running.bRendering)
     check(!!Between)
 
-    auto& Surface{Info.Surface};
 
     Info.CommandBuffer.endRendering();
     this->Running.bRendering = false;
@@ -440,7 +438,7 @@ void Jafg::LRenderTarget::InterruptRendering(LRenderInfo const& Info, TFunction2
     /* The resolve at the end of the continued rendering writes the resolved image again. */
     if (this->IsResolvingMsaa())
     {
-        Surface.Vk_TransitionImageLayout({
+        Info.TransitionImageLayout({
             .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
             .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
             .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -461,7 +459,7 @@ void Jafg::LRenderTarget::InterruptRendering(LRenderInfo const& Info, TFunction2
     }
 
     /* What has been rendered so far is loaded again. Its writes have to be visible to the loads. */
-    Surface.Vk_TransitionImageLayout({
+    Info.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
         .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -481,7 +479,7 @@ void Jafg::LRenderTarget::InterruptRendering(LRenderInfo const& Info, TFunction2
         });
     if (this->IsDepthTested())
     {
-        Surface.Vk_TransitionImageLayout({
+        Info.TransitionImageLayout({
             .srcStageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
             .srcAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
             .dstStageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
@@ -576,7 +574,6 @@ void Jafg::LRenderTarget::RenderAuxiliary(LRenderInfo const& Info, Target const&
             },
         };
 
-    auto& Surface{RenderInfo.Surface};
 
     constexpr vk::ImageSubresourceRange ColorRange{
         .aspectMask = vk::ImageAspectFlagBits::eColor,
@@ -587,7 +584,7 @@ void Jafg::LRenderTarget::RenderAuxiliary(LRenderInfo const& Info, Target const&
         };
 
     //# The previous content is never needed. So we can always come from an undefined layout.
-    Surface.Vk_TransitionImageLayout({
+    RenderInfo.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         .srcAccessMask = {},
         .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -601,7 +598,7 @@ void Jafg::LRenderTarget::RenderAuxiliary(LRenderInfo const& Info, Target const&
         });
     if (Depth)
     {
-        Surface.Vk_TransitionImageLayout({
+        RenderInfo.TransitionImageLayout({
             .srcStageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
             .srcAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
             .dstStageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
@@ -653,7 +650,7 @@ void Jafg::LRenderTarget::RenderAuxiliary(LRenderInfo const& Info, Target const&
     What(RenderInfo);
     RenderInfo.CommandBuffer.endRendering();
 
-    Surface.Vk_TransitionImageLayout({
+    RenderInfo.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
         .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
@@ -697,9 +694,8 @@ void Jafg::LRenderTarget::RenderSelected(LRenderInfo const& Info, TFunction2<voi
             },
         };
 
-    auto& Surface{RenderInfo.Surface};
 
-    Surface.Vk_TransitionImageLayout({
+    RenderInfo.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         .srcAccessMask = {},
         .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -742,7 +738,7 @@ void Jafg::LRenderTarget::RenderSelected(LRenderInfo const& Info, TFunction2<voi
     What(RenderInfo);
     RenderInfo.CommandBuffer.endRendering();
 
-    Surface.Vk_TransitionImageLayout({
+    RenderInfo.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
         .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
@@ -794,9 +790,8 @@ void Jafg::LRenderTarget::Render(LRenderInfo const& Info, TFunction2<void(LRende
             },
         };
 
-    auto& Surface{RenderInfo.Surface};
 
-    Surface.Vk_TransitionImageLayout({
+    RenderInfo.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         .srcAccessMask = {},
         .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -817,7 +812,7 @@ void Jafg::LRenderTarget::Render(LRenderInfo const& Info, TFunction2<void(LRende
 
     if (this->IsDepthTested())
     {
-        Surface.Vk_TransitionImageLayout({
+        RenderInfo.TransitionImageLayout({
             .srcStageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
             .srcAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
             .dstStageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
@@ -840,7 +835,7 @@ void Jafg::LRenderTarget::Render(LRenderInfo const& Info, TFunction2<void(LRende
     /* The resolve overwrites all of the resolved image. Its previous content (it is sampled afterward) is never needed. */
     if (this->IsResolvingMsaa())
     {
-        Surface.Vk_TransitionImageLayout({
+        RenderInfo.TransitionImageLayout({
             .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eColorAttachmentOutput,
             .srcAccessMask = {},
             .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -903,7 +898,7 @@ void Jafg::LRenderTarget::Render(LRenderInfo const& Info, TFunction2<void(LRende
 
     RenderInfo.CommandBuffer.endRendering();
 
-    Surface.Vk_TransitionImageLayout({
+    RenderInfo.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
         .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,

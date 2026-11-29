@@ -21,7 +21,7 @@ struct MVP final: rhi::pc_template<MVP, vk::ShaderStageFlagBits::eVertex,
     static void PushForActor(LActorRenderInfo const& Info, LMaterial const& Material, LPushConstantProvider::LActorInfo const& DrawInfo) noexcept
     {
         MVP{
-            .M = maths::model(DrawInfo.Transform),
+            .M = DrawInfo.Model,
             .V = Info.WorldData.View,
             .P = Info.WorldData.Proj,
             }.upload(Info.CommandBuffer, Material.Pipeline);

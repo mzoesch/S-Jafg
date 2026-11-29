@@ -29,6 +29,106 @@ struct LTranslucentDraw final
     TFunction2<void(LActorRenderInfo const& Info, LMaterialInstance const* Override)> Draw;
 };
 
+//#
+//# What a component inherits from its parent when it is rendered. Scene components hand their own world transform down
+//# to their children, so that no component has to walk up the chain of its parents to find its world transform (see
+//# ASceneComponent::GetWorldTransformSlow).
+//#
+struct LParentRenderInfo final
+{
+    //#
+    //# The world transform of the transform parent of the rendered component (see ASceneComponent::GetTransformParent).
+    //# The identity for roots that are not attached to another actor and for components without a transform.
+    //#
+    LWorldTrans WorldTransform{ maths::identity<LWorldTrans> };
+};
+
+class AActorComponent;
+struct LStaticMesh;
+struct LPbrMaterialInstance;
+
+//# How to draw with a pbr material instance. @see LPbrMaterialInstance::GetDrawPlan
+struct LPbrDrawPlan final
+{
+    //# Drawn first, if any. The back faces of double sided translucent materials.
+    LMaterialInstance const* Back{};
+    LMaterialInstance const* Front{};
+    //# Drawn after everything opaque, sorted back to front.
+    bool bTranslucent{};
+    //# Whether the draw needs the thickness of the drawable, which comes from its back faces on screen.
+    bool bThickness{};
+};
+
+//#
+//# A single draw of a frame. The world gathers them once per frame (see AActorComponent::GatherDraws) and then records
+//# each of them into every pass that can see it. Everything that does not depend on the pass is computed during the
+//# gathering, e.g., the world transform and the bounds.
+//#
+struct LDrawPacket final
+{
+    //# World space bounds that a pass culls against. Empty if the draw is never culled, e.g., debug draws.
+    LWorldAabb3 Bounds{ maths::identity<LWorldAabb3> };
+    //# World transform of the component that added the draw.
+    LWorldTrans Transform{ maths::identity<LWorldTrans> };
+    //# The model matrix of #Transform.
+    LMat4F Model{ 1.0f };
+    //# Where translucent draws are sorted from. The center of the bounds or the translation of #Transform.
+    LWorldVec3 Center{};
+    //# The component that added the draw. It records it if it is a custom draw (see AActorComponent::RecordCustomDraw).
+    AActorComponent const* Component{};
+
+    //# Mesh draws only. Null for custom draws.
+    LStaticMesh const* Mesh{};
+    //# Mesh draws only. The material instance that the component owns, if any. Passes might prefer another one.
+    LMaterialInstance const* Instance{};
+    //# Mesh draws only. The pbr material of the component, if any. Its instance is #Instance.
+    LPbrMaterialInstance const* Pbr{};
+    //# Mesh draws with a pbr material only. Its plan for this frame (see LPbrMaterialInstance::GetDrawPlan).
+    LPbrDrawPlan Plan{};
+
+    NODISCARD FORCEINLINE constexpr bool IsCustom() const noexcept { return !this->Mesh; }
+};
+
+//# The draws of a frame. @see LDrawPacket
+struct LDrawList final
+{
+    TArray<LDrawPacket> Packets;
+
+    FORCEINLINE void Reset() noexcept { this->Packets.clear(); }
+};
+
+//# What a component needs to add its draws to a draw list. @see AActorComponent::GatherDraws
+struct LDrawGatherInfo final
+{
+    //# The frame that the draws are gathered for.
+    LRenderInfo const& Info;
+    LDrawList& List;
+};
+
+//#
+//# What a pass has bound for mesh draws so far, so that the same is not bound again for the next draw. Only used while
+//# #bTrack is set: Between draws that bind everything through BindActorMeshMaterial and LStaticMesh::DrawIndexed. Code
+//# that binds anything itself must not run while it is set, or invalidate it afterwards (see #Invalidate).
+//#
+struct LBoundMeshState final
+{
+    bool bTrack{};
+
+    //# The instance whose pipeline, descriptor sets and push constants are bound and resolved.
+    LMaterialInstance const* Instance{};
+    vk::PipelineLayout Layout;
+    vk::Pipeline Pipeline;
+    std::array<vk::DescriptorSet, rhi::bound_descriptor_set_limit> Sets{};
+    u32 SetCount{};
+
+    std::optional<vk::PolygonMode> PolygonMode;
+    vk::Buffer VertexBuffer;
+    vk::Buffer IndexBuffer;
+
+    //# Forgets everything that is bound. The tracking itself stays as it is.
+    FORCEINLINE void Invalidate() noexcept { *this = LBoundMeshState{.bTrack = this->bTrack}; }
+};
+
 struct LActorRenderInfo: LRenderInfo
 {
     //# The perspective eye.
@@ -68,6 +168,28 @@ struct LActorRenderInfo: LRenderInfo
     bool bDeferTranslucent{};
     //# Drawn after everything opaque (and the skybox), from the farthest to the closest. @see LTranslucentDraw
     mutable TArray<LTranslucentDraw> TranslucentDraws;
+
+    //# What the pass has bound so far. @see LBoundMeshState
+    mutable LBoundMeshState Bound;
+
+    //#
+    //# Draws into several views at once only (see LWorld::DrawInfo::LMultiView): Every mesh draw is instanced over the
+    //# views #FirstInstance up to #FirstInstance + #InstanceCount, which the material reads by the instance index. The
+    //# viewport of a view is its index minus #ViewportBase. Else one instance and no base.
+    //#
+    mutable u32 FirstInstance{ 0u };
+    mutable u32 InstanceCount{ 1u };
+    mutable u32 ViewportBase{ 0u };
+
+    //# Sets the polygon mode for the following draws. Skipped if it is already set while bindings are tracked.
+    FORCEINLINE void SetPolygonMode(vk::PolygonMode Mode) const
+    {
+        if (!this->Bound.bTrack || this->Bound.PolygonMode != Mode)
+        {
+            this->CommandBuffer.setPolygonModeEXT(Mode);
+            this->Bound.PolygonMode = Mode;
+        }
+    }
 };
 
 } /* ~Namespace Jafg */

@@ -296,6 +296,15 @@ template<typename TFn>
     requires std::invocable<std::remove_reference_t<TFn>&, std::size_t>
 void ParallelFor(std::size_t Count, TFn&& Fn);
 
+//#
+//# Like #ParallelFor, but the calling thread first calls Own, e.g. work that has to stay on it, while the helpers
+//# already execute indices. Then it claims the indices that are left and returns once every call has returned.
+//# Runs Own and then every index serially on the calling thread if there are no other worker threads.
+//#
+template<typename TFn, typename TOwn>
+    requires std::invocable<std::remove_reference_t<TFn>&, std::size_t> && std::invocable<std::remove_reference_t<TOwn>&>
+void ParallelForAlongside(std::size_t Count, TFn&& Fn, TOwn&& Own);
+
 namespace Detail
 {
 
@@ -367,6 +376,47 @@ void ParallelFor(std::size_t const Count, TFn&& Fn)
         });
     }
 
+    State->Work();
+
+    for (std::size_t Done; (Done = State->Done.load(std::memory_order_acquire)) < Count;)
+    {
+        State->Done.wait(Done, std::memory_order_acquire);
+    }
+}
+
+template<typename TFn, typename TOwn>
+    requires std::invocable<std::remove_reference_t<TFn>&, std::size_t> && std::invocable<std::remove_reference_t<TOwn>&>
+void ParallelForAlongside(std::size_t const Count, TFn&& Fn, TOwn&& Own)
+{
+    /* The calling thread does not count as a helper if it is a worker itself. It is busy with Own first anyway. */
+    std::size_t const Others{GetWorkerThreadCount() - (IsOnWorkerThread() ? 1uz : 0uz)};
+    std::size_t const Helpers{maths::min(Count, Others)};
+    if (Helpers == 0)
+    {
+        std::invoke(Own);
+        for (std::size_t I{0}; I < Count; ++I)
+        {
+            std::invoke(Fn, I);
+        }
+        return;
+    }
+
+    STAT_ZONE("Tasks::ParallelForAlongside")
+
+    typedef Detail::TParallelForState<std::remove_reference_t<TFn>> LState;
+    /* Shared with the helpers for the same reasons as in #ParallelFor. */
+    auto State{std::make_shared<LState>(Count, std::addressof(Fn))};
+
+    for (std::size_t I{0}; I < Helpers; ++I)
+    {
+        Worker.Task([State]
+        {
+            STAT_ZONE("Tasks::ParallelForAlongside::Helper")
+            State->Work();
+        });
+    }
+
+    std::invoke(Own);
     State->Work();
 
     for (std::size_t Done; (Done = State->Done.load(std::memory_order_acquire)) < Count;)

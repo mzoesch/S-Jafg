@@ -1,0 +1,5 @@
+{
+    "inherits": "Materials/Mesh.Shadow",
+    "viewportCount": 16,
+    "shader": "Shaders/Jafg.Mesh.ShadowViews"
+}

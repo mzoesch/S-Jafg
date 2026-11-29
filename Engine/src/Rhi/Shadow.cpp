@@ -126,6 +126,16 @@ void Jafg::LShadowAtlas::AddView(View V, SSBO::PbrShadowView DeviceView)
     DeviceView.AtlasTexelSize = InvExtent;
     DeviceView.ViewProj = V.ProjMatrix * V.ViewMatrix;
 
+    this->ViewProjs.emplace_back(DeviceView.ViewProj);
+    this->Viewports.emplace_back(vk::Viewport{
+        .x = static_cast<f32>(V.Offset.x), .y = static_cast<f32>(V.Offset.y),
+        .width = static_cast<f32>(V.Extent), .height = static_cast<f32>(V.Extent),
+        .minDepth = 0.0f, .maxDepth = 1.0f,
+        });
+    this->Scissors.emplace_back(vk::Rect2D{
+        .offset = V.Offset,
+        .extent = {V.Extent, V.Extent},
+        });
     this->Views.emplace_back(std::move(V));
     this->DeviceViews.emplace_back(DeviceView);
 }
@@ -398,14 +408,13 @@ bool Jafg::LShadowAtlas::GatherCube(LLight const& Light, LShadowSettings const& 
     return true;
 }
 
-void Jafg::LShadowAtlas::Render(LRenderInfo const& Info, TFunction2<void(LRenderInfo const& Info, View const& View)> What) const
+void Jafg::LShadowAtlas::RenderImpl(LRenderInfo const& Info, TFunction2<void(LRenderInfo& RenderInfo)> Inside) const
 {
-    check(!!What)
+    check(!!Inside)
     check(this->IsInitialized())
     check(this->HasViews())
 
     LRenderInfo RenderInfo{Info};
-    auto& Surface{RenderInfo.Surface};
 
     constexpr vk::ImageSubresourceRange DepthRange{
         .aspectMask = vk::ImageAspectFlagBits::eDepth,
@@ -416,7 +425,7 @@ void Jafg::LShadowAtlas::Render(LRenderInfo const& Info, TFunction2<void(LRender
         };
 
     //# The previous content is never needed. Waits for the fragment shaders of the last frame that sampled it.
-    Surface.Vk_TransitionImageLayout({
+    RenderInfo.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
         .srcAccessMask = {},
         .dstStageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
@@ -447,25 +456,11 @@ void Jafg::LShadowAtlas::Render(LRenderInfo const& Info, TFunction2<void(LRender
         .pStencilAttachment = nullptr,
         });
 
-    for (View const& V: this->Views)
-    {
-        RenderInfo.VkViewport = vk::Viewport{
-            .x = static_cast<f32>(V.Offset.x), .y = static_cast<f32>(V.Offset.y),
-            .width = static_cast<f32>(V.Extent), .height = static_cast<f32>(V.Extent),
-            .minDepth = 0.0f, .maxDepth = 1.0f,
-            };
-        RenderInfo.VkScissor = vk::Rect2D{
-            .offset = V.Offset,
-            .extent = {V.Extent, V.Extent},
-            };
-        RenderInfo.CommandBuffer.setViewport(0, RenderInfo.VkViewport);
-        RenderInfo.CommandBuffer.setScissor(0, RenderInfo.VkScissor);
-        What(RenderInfo, V);
-    }
+    Inside(RenderInfo);
 
     RenderInfo.CommandBuffer.endRendering();
 
-    Surface.Vk_TransitionImageLayout({
+    RenderInfo.TransitionImageLayout({
         .srcStageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
         .srcAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
         .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
@@ -477,6 +472,31 @@ void Jafg::LShadowAtlas::Render(LRenderInfo const& Info, TFunction2<void(LRender
         .image = *this->Image,
         .subresourceRange = DepthRange,
         });
+}
+
+void Jafg::LShadowAtlas::Render(LRenderInfo const& Info, TFunction2<void(LRenderInfo const& Info, View const& View)> What) const
+{
+    check(!!What)
+    this->RenderImpl(Info, [this, &What](LRenderInfo& RenderInfo)
+    {
+        for (std::size_t Idx{0}; Idx < this->Views.size(); ++Idx)
+        {
+            RenderInfo.VkViewport = this->Viewports[Idx];
+            RenderInfo.VkScissor = this->Scissors[Idx];
+            RenderInfo.CommandBuffer.setViewport(0, RenderInfo.VkViewport);
+            RenderInfo.CommandBuffer.setScissor(0, RenderInfo.VkScissor);
+            What(RenderInfo, this->Views[Idx]);
+        }
+    });
+}
+
+void Jafg::LShadowAtlas::RenderAllViews(LRenderInfo const& Info, TFunction2<void(LRenderInfo const& Info)> What) const
+{
+    check(!!What)
+    this->RenderImpl(Info, [&What](LRenderInfo& RenderInfo)
+    {
+        What(RenderInfo);
+    });
 }
 
 Jafg::LShadowAtlas::LightViews Jafg::LShadowAtlas::FindViews(LLight const& Light) const noexcept

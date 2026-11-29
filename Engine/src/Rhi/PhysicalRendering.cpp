@@ -7,6 +7,7 @@ namespace
 
 Jafg::LPushConstantRegistrator<Jafg::PC::Pbr> _0{};
 Jafg::LPushConstantRegistrator<Jafg::PC::MeshPbr> _1{};
+Jafg::LPushConstantRegistrator<Jafg::PC::MeshPbrViews> _2{};
 
 } /* ~Namespace <Anonymous> */
 
@@ -147,6 +148,17 @@ bool Jafg::LPbrMaterialParameters::IsTranslucent() const noexcept
 }
 
 Jafg::LPbrDrawPlan Jafg::LPbrMaterialInstance::GetDrawPlan() const noexcept
+{
+    check(this->Instance)
+
+    if (!this->CachedDrawPlan)
+    {
+        this->CachedDrawPlan = this->ComputeDrawPlan();
+    }
+    return *this->CachedDrawPlan;
+}
+
+Jafg::LPbrDrawPlan Jafg::LPbrMaterialInstance::ComputeDrawPlan() const noexcept
 {
     check(this->Instance)
 

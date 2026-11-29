@@ -276,6 +276,16 @@ Jafg::LVertexInputProvider const& Jafg::JShaderSubsystem::GetVertexInput(LString
     LOG_FATAL(LogShaderSubsystem, "[{}]: No such vertex input provider.", Identifier)
 }
 
+Jafg::LPushConstantProvider const* Jafg::JShaderSubsystem::FindPushConstant(LStringView Identifier) const noexcept
+{
+    auto& Providers{::GetStaticPushConstantProviders()};
+    if (auto It{algo::find(Providers, Identifier, &LPushConstantProvider::Identifier)}; It != Providers.end())
+    {
+        return &*It;
+    }
+    return nullptr;
+}
+
 Jafg::LPushConstantProvider const& Jafg::JShaderSubsystem::GetPushConstant(LStringView Identifier) const noexcept
 {
     auto& Providers{::GetStaticPushConstantProviders()};

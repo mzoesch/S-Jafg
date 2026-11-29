@@ -4820,10 +4820,10 @@ void Jafg::AEditorPersonaControllerComponent::ParentTick(f32 Dt)
     }
 }
 
-void Jafg::AEditorPersonaControllerComponent::Render(LActorRenderInfo const& Info) const
+void Jafg::AEditorPersonaControllerComponent::RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const
 {
     STAT_FUNCTION()
-    Super::Render(Info);
+    Super::RecordCustomDraw(Info, Packet);
     if (Info.PreferredMaterial)
     {
         /* Gizmos are no part of the scene. Therefore, they cannot use this material. */

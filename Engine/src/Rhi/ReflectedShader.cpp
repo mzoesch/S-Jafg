@@ -298,6 +298,11 @@ void from_json(json const& j, reflected_shader::entry_point& entry)
                 {
                     continue;
                 }
+                /* System values of a vertex shader, e.g. SV_VulkanInstanceID. They take no vertex input. */
+                if (parameter.contains("semanticName") && parameter.at("semanticName").get<LString>().starts_with("SV_"))
+                {
+                    continue;
+                }
                 if (!std::holds_alternative<reflected_shader::entry_point::generated_type>(entry.Parameters))
                 {
                     LOG_FATAL(LogSerialization, "Entry point parameter type kind [{}] is not supported with mixed custom types."

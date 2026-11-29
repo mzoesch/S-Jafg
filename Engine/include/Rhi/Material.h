@@ -36,6 +36,12 @@ struct material_template final
     vk::Format depth_attachment_format;
     vk::Format stencil_attachment_format;
 
+    //#
+    //# How many viewports (and scissors) the pipeline draws into. More than one requires viewport arrays, see
+    //# LFrontendVk::Vk_SupportsViewportArrays. The vertex shader then picks the viewport.
+    //#
+    u32 viewport_count{ 1u };
+
     struct property final
     {
         LString key;
@@ -100,10 +106,17 @@ class JMaterialSubsystem;
 
 template<> ENGINE_API Detail::LNodeFactoryBase GetEditorNode<LMaterialInstanceRef>(TEditorNodeCreateInfo<LMaterialInstanceRef> const& Info) noexcept;
 
+struct LPushConstantProvider;
+
 struct LMaterial final
 {
     rhi::material_template const& Template;
     rhi::graphics_pipeline Pipeline;
+    //#
+    //# The providers of the push constants of the shader, in its order. Resolved once, when the material is created,
+    //# so that draws (also on worker threads) never look them up. Null for push constants without a provider.
+    //#
+    TArray<LPushConstantProvider const*> PushConstants;
 };
 
 struct LMaterialInstance final

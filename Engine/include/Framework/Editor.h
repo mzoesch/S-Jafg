@@ -677,7 +677,7 @@ public:
 
     virtual void OnAttach(AActor& InOwner) override;
     virtual void ParentTick(f32 Dt) override;
-    virtual void Render(LActorRenderInfo const& Info) const override;
+    virtual void RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const override;
 
     WEditorWorldViewer::EGizmo SetSelectedGizmo(WEditorWorldViewer::EGizmo Gizmo) noexcept;
     std::pair<AActor*,AActorComponent*> SetSelectedActor(WEditorWorldViewer* Origin, std::pair<AActor*,AActorComponent*> Actor) noexcept;

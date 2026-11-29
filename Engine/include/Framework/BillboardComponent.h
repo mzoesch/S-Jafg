@@ -24,7 +24,8 @@ protected:
 
 public:
 
-    virtual void Render(LActorRenderInfo const& Info) const override;
+    virtual void GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const override;
+    virtual void RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const override;
 
     FORCEINLINE void SetBillboard(LBillboard const& Billboard) noexcept
     {

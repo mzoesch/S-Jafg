@@ -41,8 +41,8 @@ public:
     void SetMaterialInstance(LMaterialInstanceRef Instance) noexcept;
     void SetPbrMaterialInstance(LPbrMaterialInstanceRef Instance) noexcept;
 
-    //# Renders the mesh and then the child components.
-    virtual void Render(LActorRenderInfo const& Info) const override;
+    //# Adds the mesh and then the draws of the child components. The world records the mesh (see #RecordMeshDraw).
+    virtual void GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const override;
 
     //#
     //# Traces the triangles of the mesh if it has trace geometry (editor builds, @see #LStaticMesh::HasTraceGeometry).

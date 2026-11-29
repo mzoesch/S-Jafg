@@ -10,6 +10,7 @@
 #include "Framework/MaterialSubsystem.h"
 #include "Framework/LightSubsystem.h"
 #include "Nodes/ScrollRegion.h"
+#include "Core/TaskUtility.h"
 
 namespace
 {
@@ -135,6 +136,25 @@ void Jafg::WWorldViewer::Construct()
         return !*Set;
     }))
 
+    for (auto Frame{0uz}; Frame < Frontend.Vk_GetNumberOfFramesInFlight(); ++Frame)
+    {
+        for (LWorkerPassCommands& Commands: this->WorkerPassCommands[Frame])
+        {
+            /* Reset as a whole every frame. */
+            Commands.Pool = rhi::vk_build(Frontend.Vk_GetDevice(), vk::CommandPoolCreateInfo{
+                .flags = vk::CommandPoolCreateFlagBits::eTransient,
+                .queueFamilyIndex = Frontend.Vk_GetGraphicsQueueFamilyIndex(),
+                });
+            auto Buffers{rhi::vk_allocate(Frontend.Vk_GetDevice(), vk::CommandBufferAllocateInfo{
+                .commandPool = Commands.Pool,
+                .level = vk::CommandBufferLevel::ePrimary,
+                .commandBufferCount = 1,
+                })};
+            check(Buffers.size() == 1)
+            Commands.CommandBuffer = std::move(Buffers.front());
+        }
+    }
+
     auto& MutableMaterialSubsystem{*this->GetMutableFrontend().GetSubsystemChecked<JMaterialSubsystem>()};
     this->SceneDepthMaterialInstance = MutableMaterialSubsystem.GetInstanceFromName(JafgInfo, "Materials/Mesh.Depth");
     check(this->SceneDepthMaterialInstance.get())
@@ -144,6 +164,14 @@ void Jafg::WWorldViewer::Construct()
     check(this->AmbientOcclusionBlurMaterialInstance.get())
     this->ShadowMaterialInstance = MutableMaterialSubsystem.GetInstanceFromName(JafgInfo, "Materials/Mesh.Shadow");
     check(this->ShadowMaterialInstance.get())
+    if (Frontend.Vk_SupportsViewportArrays()
+        && MaterialSubsystem.GetMaterialTemplate(JafgInfo, "Materials/Mesh.ShadowViews").viewport_count <= Frontend.Vk_GetMaxViewports())
+    {
+        this->ShadowViewsMaterialInstance = MutableMaterialSubsystem.GetInstanceFromName(JafgInfo, "Materials/Mesh.ShadowViews");
+        check(this->ShadowViewsMaterialInstance.get())
+    }
+    LOG_VERBOSE(LogWidgets, "[{}]: Drawing the views of the shadow atlas [{}].", this->GetNameAsString()
+        , this->ShadowViewsMaterialInstance ? "all at once" : "one after another")
     this->ThicknessMaterialInstance = MutableMaterialSubsystem.GetInstanceFromName(JafgInfo, "Materials/Mesh.BackDepth");
     check(this->ThicknessMaterialInstance.get())
 }
@@ -698,6 +726,7 @@ void Jafg::WWorldViewer::DrawAmbientOcclusion(LRenderInfo const& Info)
             .FrustumOverride = this->GetFrustumOverride(),
             .Instance = &*this->SceneDepthMaterialInstance,
             .Filter = Filter,
+            .DrawList = &this->DrawList,
             .bUpdateWorldDataSet = false,
             .Viewer = &Ctrl,
             });
@@ -771,7 +800,7 @@ bool Jafg::WWorldViewer::InitializeShadowAtlas()
     return false;
 }
 
-bool Jafg::WWorldViewer::DrawShadows(LRenderInfo const& Info)
+bool Jafg::WWorldViewer::GatherShadows()
 {
     auto& World{this->GetOwnedPersonaControllerChecked()->GetWorld()};
     auto const& Lights{World.GetSubsystemChecked<JLightSubsystem>()->GetLights()};
@@ -796,9 +825,40 @@ bool Jafg::WWorldViewer::DrawShadows(LRenderInfo const& Info)
         .Eye = Eye,
         .Aspect = Extent.y > 0.0f ? Extent.x / Extent.y : 1.0f,
         });
-    if (!this->ShadowAtlas.HasViews())
+    return this->ShadowAtlas.HasViews();
+}
+
+void Jafg::WWorldViewer::DrawShadows(LRenderInfo const& Info)
+{
+    check(this->ShadowAtlas.HasViews())
+    auto& World{this->GetOwnedPersonaControllerChecked()->GetWorld()};
+    auto const Eye{*this->GetOwnedPersonaControllerChecked()->GetView()};
+
+    if (this->ShadowViewsMaterialInstance)
     {
-        return false;
+        /* Every mesh once, instanced over the views it is in. The vertex shader reads the uploaded views. */
+        this->ShadowAtlas.RenderAllViews(Info, [&](LRenderInfo const& Info)
+        {
+            algo::transparent_unordered_string_map<vk::DescriptorSet> SharedSets;
+            SharedSets.emplace(SSBO::BindlessPbrLight::name(), this->PbrLightDescriptorSets[Info.Frame]);
+            std::optional<TArray<AActor*>> Filter;
+            World.Draw(Info, {
+                .Eye = Eye,
+                .MultiView = LWorld::DrawInfo::LMultiView{
+                    .ViewProjs = this->ShadowAtlas.GetViewProjs(),
+                    .Viewports = this->ShadowAtlas.GetViewports(),
+                    .Scissors = this->ShadowAtlas.GetScissors(),
+                    /* The views are uploaded from the first one on. */
+                    .FirstView = 0,
+                    },
+                .Instance = &*this->ShadowViewsMaterialInstance,
+                .SharedSets = std::move(SharedSets),
+                .Filter = Filter,
+                .DrawList = &this->DrawList,
+                .bUpdateWorldDataSet = false,
+                });
+        });
+        return;
     }
 
     this->ShadowAtlas.Render(Info, [&](LRenderInfo const& Info, LShadowAtlas::View const& View)
@@ -812,26 +872,114 @@ bool Jafg::WWorldViewer::DrawShadows(LRenderInfo const& Info)
                 },
             .Instance = &*this->ShadowMaterialInstance,
             .Filter = Filter,
+            .DrawList = &this->DrawList,
             .bUpdateWorldDataSet = false,
             });
     });
+}
 
-    return true;
+void Jafg::WWorldViewer::UploadPbrLights(LRenderInfo const& Info)
+{
+    if (!this->IsOwnedPersonaControllerValid())
+    {
+        return;
+    }
+    this->GetOwnedPersonaControllerChecked()->GetWorld().UploadPbrLights(Info, {
+        .Set = this->PbrLightDescriptorSets[Info.Frame],
+        .LightBuffer = this->PbrLightBuffers[Info.Frame],
+        .LightLimit = this->PbrLightLimit,
+        .ShadowViewBuffer = this->PbrShadowViewBuffers[Info.Frame],
+        .ShadowViewLimit = this->PbrShadowViewLimit,
+        .Shadows = this->bShadowsDrawn ? &this->ShadowAtlas : nullptr,
+        });
 }
 
 bool Jafg::WWorldViewer::OnPreDrawImpl(LRenderInfo const& Info)
 {
-    //# Shadow maps first. They do not depend on any other pass.
-    this->bShadowsDrawn = this->ShouldDrawShadows() && this->DrawShadows(Info);
-
-    this->bAmbientOcclusionDrawn = this->ShouldDrawAmbientOcclusion();
-    if (this->bAmbientOcclusionDrawn)
+    //# Everything the passes draw. Once per frame.
+    this->DrawList.Reset();
+    if (this->IsOwnedPersonaControllerValid())
     {
-        this->DrawAmbientOcclusion(Info);
+        this->GetOwnedPersonaControllerChecked()->GetWorld().GatherDraws(Info, this->DrawList);
     }
 
-    this->RenderTarget.Render(Info, std::bind(&WWorldViewer::PreDraw, this, std::placeholders::_1));
+    //# The lights and the views of their shadows, before any pass binds them.
+    this->bShadowsDrawn = this->ShouldDrawShadows() && this->GatherShadows();
+    this->bAmbientOcclusionDrawn = this->ShouldDrawAmbientOcclusion();
+    this->UploadPbrLights(Info);
+
+    //#
+    //# The shadows and the ambient occlusion are recorded on worker threads into command buffers of their own, which
+    //# the surface submits right before the frame, while the master thread records the scene into the frame. The scene
+    //# samples what they render.
+    //#
+    std::inplace_vector<EWorkerPass, WorkerPassCount> Passes;
+    if (this->bShadowsDrawn)
+    {
+        Passes.push_back(ShadowsPass);
+    }
+    if (this->bAmbientOcclusionDrawn)
+    {
+        Passes.push_back(AmbientOcclusionPass);
+    }
+    auto& Commands{this->WorkerPassCommands[Info.Frame]};
+
+    Tasks::ParallelForAlongside(Passes.size(), [this, &Info, &Passes, &Commands](std::size_t const Idx)
+    {
+        LWorkerPassCommands& Pass{Commands[Passes[Idx]]};
+        /* The frame in #Info waited for the device to finish with what was recorded last time. */
+        if (auto const Result{Pass.Pool.reset()}; Result != vk::Result::eSuccess)
+        {
+            LOG_FATAL(LogVulkan, "Failed to reset the command pool of a worker pass. vk::Result: [{}].", vk::to_string(Result))
+        }
+        if (auto const Result{Pass.CommandBuffer.begin({.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit})}; Result != vk::Result::eSuccess)
+        {
+            LOG_FATAL(LogVulkan, "Failed to begin the command buffer of a worker pass. vk::Result: [{}].", vk::to_string(Result))
+        }
+
+        LRenderInfo PassInfo{Info};
+        PassInfo.CommandBuffer = *Pass.CommandBuffer;
+        this->RecordWorkerPass(Passes[Idx], PassInfo);
+
+        if (auto const Result{Pass.CommandBuffer.end()}; Result != vk::Result::eSuccess)
+        {
+            LOG_FATAL(LogVulkan, "Failed to end the command buffer of a worker pass. vk::Result: [{}].", vk::to_string(Result))
+        }
+    }, [this, &Info]
+    {
+        STAT_ZONE("WorldViewer::Pass::Main")
+        this->RenderTarget.Render(Info, std::bind(&WWorldViewer::PreDraw, this, std::placeholders::_1));
+    });
+
+    for (EWorkerPass const Pass: Passes)
+    {
+        this->GetViewport().GetSurface().Vk_SubmitBeforeFrame(*Commands[Pass].CommandBuffer);
+    }
     return {};
+}
+
+void Jafg::WWorldViewer::RecordWorkerPass(EWorkerPass Pass, LRenderInfo const& Info)
+{
+    switch (Pass)
+    {
+    case ShadowsPass:
+    {
+        STAT_ZONE("WorldViewer::Pass::Shadows")
+        this->DrawShadows(Info);
+        return;
+    }
+    case AmbientOcclusionPass:
+    {
+        STAT_ZONE("WorldViewer::Pass::AmbientOcclusion")
+        this->DrawAmbientOcclusion(Info);
+        return;
+    }
+    case WorkerPassCount:
+    {
+        break;
+    }
+    }
+    std::unreachable();
 }
 
 Jafg::LTransientPersona::Local Jafg::WWorldViewer::GetTransientPersona() noexcept
@@ -887,8 +1035,6 @@ void Jafg::WWorldViewer::PreDraw(LRenderInfo const& Info)
 
             algo::transparent_unordered_string_map<rhi::mapped_device_buffer*> SharedBuffers;
             SharedBuffers.emplace(UBO::WorldData::name(), &this->WorldBuffers[Info.Frame]);
-            SharedBuffers.emplace(SSBO::BindlessPbrLight::name(), &this->PbrLightBuffers[Info.Frame]);
-            SharedBuffers.emplace(SSBO::PbrShadowView::name(), &this->PbrShadowViewBuffers[Info.Frame]);
 
             /* Wireframes are drawn as they are. */
             LWorld::DrawInfo::LTranslucency const Translucency{
@@ -907,11 +1053,9 @@ void Jafg::WWorldViewer::PreDraw(LRenderInfo const& Info)
                 .SharedSets = std::move(SharedSets),
                 .SharedBuffers = std::move(SharedBuffers),
                 .Filter = Filter,
+                .DrawList = &this->DrawList,
                 .Preferences = this->WorldRenderPreferences,
                 .PolygonMode = this->PolygonMode,
-                .PbrLightLimit = this->PbrLightLimit,
-                .PbrShadowViewLimit = this->PbrShadowViewLimit,
-                .Shadows = this->bShadowsDrawn ? &this->ShadowAtlas : nullptr,
                 .AmbientOcclusionTexture = this->bAmbientOcclusionDrawn
                     ? this->AmbientOcclusionBindlessIndex : rhi::invalid_resource_index,
                 .Translucency = bTranslucency ? &Translucency : nullptr,

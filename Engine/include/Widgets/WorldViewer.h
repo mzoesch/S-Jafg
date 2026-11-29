@@ -7,6 +7,7 @@
 #include "Rhi/RenderTarget.h"
 #include "Rhi/Shadow.h"
 #include "Rhi/Light.h"
+#include "Framework/ActorComponentForward.h"
 #include "Framework/Surface.h"
 #include "Framework/EditorForward.h"
 #include "User/UserPreferencesForward.h"
@@ -164,10 +165,17 @@ private:
     //# Allocates the atlas and puts it into the global bindless array. False if that failed.
     NODISCARD bool InitializeShadowAtlas();
     //#
-    //# Assigns the shadow casting lights of the world to the atlas and renders their shadow maps.
-    //# False if nothing has been drawn, e.g. because no light casts shadows.
+    //# Assigns the shadow casting lights of the world to the tiles of the atlas. False if there is nothing to draw,
+    //# e.g. because no light casts shadows.
     //#
-    NODISCARD bool DrawShadows(LRenderInfo const& Info);
+    NODISCARD bool GatherShadows();
+    //#
+    //# Renders the shadow maps of the gathered views (see #GatherShadows). All views at once with viewport arrays
+    //# (see #ShadowViewsMaterialInstance), else one after another. The views must already be uploaded.
+    //#
+    void DrawShadows(LRenderInfo const& Info);
+    //# Writes the lights of the world and the views of the shadows (if drawn) for the frame. Before any pass.
+    void UploadPbrLights(LRenderInfo const& Info);
 
     WNode* Placeholder{};
 
@@ -197,6 +205,32 @@ private:
     LMaterialInstanceRef AmbientOcclusionMaterialInstance;
     LMaterialInstanceRef AmbientOcclusionBlurMaterialInstance;
 
+    //# The draws of the world for the frame that is currently recorded. Gathered once, shared by all passes.
+    LDrawList DrawList;
+
+    //#
+    //# The passes that depend on nothing that the master thread records (only on the draw list and the uploaded
+    //# lights). They are recorded on worker threads into their own command buffers, which run before the frame of the
+    //# surface, while the master thread records the scene. @see #OnPreDrawImpl
+    //#
+    enum EWorkerPass : u8
+    {
+        ShadowsPass,
+        //# The scene depth, the ambient occlusion and its blur.
+        AmbientOcclusionPass,
+
+        WorkerPassCount,
+    };
+    struct LWorkerPassCommands final
+    {
+        //# One pool per pass and frame, so that each is only ever used by a single thread at a time.
+        vk::raii::CommandPool Pool{ nullptr };
+        vk::raii::CommandBuffer CommandBuffer{ nullptr };
+    };
+    rhi::frame_array<std::array<LWorkerPassCommands, WorkerPassCount>> WorkerPassCommands;
+    //# Records a worker pass into the command buffer of #Info.
+    void RecordWorkerPass(EWorkerPass Pass, LRenderInfo const& Info);
+
     bool bShadows{ true };
     //# Whether the shadows have been drawn for the frame that is currently recorded.
     bool bShadowsDrawn{};
@@ -204,6 +238,8 @@ private:
     bool bShadowAtlasFailed{};
     LShadowAtlas ShadowAtlas;
     LMaterialInstanceRef ShadowMaterialInstance;
+    //# Draws all views of the atlas at once. Null without viewport arrays, then each view is drawn on its own.
+    LMaterialInstanceRef ShadowViewsMaterialInstance;
 
     //# Stay the same for our whole lifetime, even if the render target gets recreated.
     rhi::resource_index_t SceneColorBindlessIndex{ rhi::invalid_resource_index };

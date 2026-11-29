@@ -422,6 +422,7 @@ void Jafg::LSurfaceGlfw3::OnRender()
     }
 
     Frontend.Vk_GetDevice().resetFences(*this->Vk_FlightFences[*this->Vk_CurrentFrameInFlightIndex]);
+    this->Vk_CommandBuffersBeforeFrame.clear();
 
     auto& CommandBuffer{ this->Vk_CommandBuffers[*this->Vk_CurrentFrameInFlightIndex] };
     if (auto Result{CommandBuffer.reset()}; Result != vk::Result::eSuccess)
@@ -582,12 +583,25 @@ void Jafg::LSurfaceGlfw3::OnRender()
     }
 
     vk::PipelineStageFlags DstStageMask( vk::PipelineStageFlagBits::eColorAttachmentOutput );
-    Info.Frontend.Vk_GetGraphicsQueue().submit(vk::SubmitInfo{
-        .waitSemaphoreCount = 1, .pWaitSemaphores = &*this->Vk_ImageAvailableSemaphores[Info.Frame],
-        .pWaitDstStageMask = &DstStageMask,
-        .commandBufferCount = 1, .pCommandBuffers = &Info.CommandBuffer,
-        .signalSemaphoreCount = 1, .pSignalSemaphores = &*this->Vk_RenderSemaphores[ImageIndex]
-        }, *this->Vk_FlightFences[Info.Frame]);
+    /*
+     * What was recorded elsewhere for this frame first, in its own batch: It does not touch the image of the
+     * swapchain, so it does not wait for it. Batches of a submission start in order.
+     */
+    std::array const Submits{
+        vk::SubmitInfo{
+            .commandBufferCount = static_cast<u32>(this->Vk_CommandBuffersBeforeFrame.size()),
+            .pCommandBuffers = this->Vk_CommandBuffersBeforeFrame.data(),
+            },
+        vk::SubmitInfo{
+            .waitSemaphoreCount = 1, .pWaitSemaphores = &*this->Vk_ImageAvailableSemaphores[Info.Frame],
+            .pWaitDstStageMask = &DstStageMask,
+            .commandBufferCount = 1, .pCommandBuffers = &Info.CommandBuffer,
+            .signalSemaphoreCount = 1, .pSignalSemaphores = &*this->Vk_RenderSemaphores[ImageIndex]
+            },
+        };
+    Info.Frontend.Vk_GetGraphicsQueue().submit(this->Vk_CommandBuffersBeforeFrame.empty()
+        ? std::span{Submits}.subspan(1) : std::span{Submits}, *this->Vk_FlightFences[Info.Frame]);
+    this->Vk_CommandBuffersBeforeFrame.clear();
 
     Result = Info.Frontend.Vk_GetGraphicsQueue().presentKHR({
         .waitSemaphoreCount = 1, .pWaitSemaphores = &*this->Vk_RenderSemaphores[ImageIndex],
@@ -864,6 +878,14 @@ void Jafg::LSurfaceGlfw3::SetFullscreen(bool bFullscreen)
             GLFW_DONT_CARE
             );
     }
+}
+
+void Jafg::LSurfaceGlfw3::Vk_SubmitBeforeFrame(vk::CommandBuffer CommandBuffer)
+{
+    check(Tasks::IsOnMasterThread())
+    check(this->Vk_CurrentFrameInFlightIndex.has_value() && "Only while a frame is recorded.")
+    check(CommandBuffer)
+    this->Vk_CommandBuffersBeforeFrame.push_back(CommandBuffer);
 }
 
 void Jafg::LSurfaceGlfw3::Vk_TransitionImageLayout(vk::ImageMemoryBarrier2 const& Barrier)
