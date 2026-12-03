@@ -538,7 +538,7 @@ void Jafg::WWorldViewer::InitializeRenderTarget()
     this->RenderTarget.Initialize({
         .Frontend = this->GetViewport().GetSurface().GetFrontend(),
         .Extent = this->DesiredViewportExtent.has_value() ? *this->DesiredViewportExtent : rhi::extent2::from_vec(this->GetAnchoredSize_v2()),
-        .SampleCount = this->GetViewport().GetSurface().GetFrontend().Vk_GetMaxMsaaSampleCount(),
+        .SampleCount = this->GetViewport().GetSurface().GetFrontend().Vk_GetMsaaSampleCount(),
         .ResolveMode = vk::ResolveModeFlagBits::eAverage,
         .ClearColor = LinearColors::CornflowerBlue,
         .bDepthTest = *GetSingleton<JUserPreferences>().EditorPerspectiveDepthTestHint,
@@ -906,6 +906,33 @@ bool Jafg::WWorldViewer::OnPreDrawImpl(LRenderInfo const& Info)
     //# The lights and the views of their shadows, before any pass binds them.
     this->bShadowsDrawn = this->ShouldDrawShadows() && this->GatherShadows();
     this->bAmbientOcclusionDrawn = this->ShouldDrawAmbientOcclusion();
+    /* As the user prefers: Made, made again with another size or freed. Each waits for the device, but only then. */
+    {
+        auto const& Prefs{GetSingleton<JUserPreferences>()};
+        u32 const Extent{std::bit_floor(maths::clamp(*Prefs.ReflectionResolution, 64u, 256u))};
+        if (this->bReflectionProbe && *Prefs.Reflections)
+        {
+            if (this->ReflectionProbe.IsInitialized() && this->ReflectionProbe.GetFaceExtent() != Extent)
+            {
+                this->ReflectionProbe.Release();
+            }
+            if (!this->ReflectionProbe.IsInitialized())
+            {
+                this->ReflectionProbe.Initialize(this->GetViewport().GetSurface().GetMutableFrontend(), Extent);
+            }
+        }
+        else if (this->ReflectionProbe.IsInitialized())
+        {
+            this->ReflectionProbe.Release();
+        }
+    }
+    /* Like the shadows, it needs a view to be around and is of no use for wireframes. */
+    this->bReflectionProbeDrawn = this->ReflectionProbe.IsInitialized() && this->PolygonMode == EPolygonMode::Fill
+        && this->IsOwnedPersonaControllerValid() && this->GetOwnedPersonaControllerChecked()->GetView().has_value();
+    if (this->bReflectionProbeDrawn)
+    {
+        this->ReflectionProbe.BeginFrame();
+    }
     this->UploadPbrLights(Info);
 
     //#
@@ -921,6 +948,10 @@ bool Jafg::WWorldViewer::OnPreDrawImpl(LRenderInfo const& Info)
     if (this->bAmbientOcclusionDrawn)
     {
         Passes.push_back(AmbientOcclusionPass);
+    }
+    if (this->bReflectionProbeDrawn)
+    {
+        Passes.push_back(ReflectionProbePass);
     }
     auto& Commands{this->WorkerPassCommands[Info.Frame]};
 
@@ -972,6 +1003,22 @@ void Jafg::WWorldViewer::RecordWorkerPass(EWorkerPass Pass, LRenderInfo const& I
     {
         STAT_ZONE("WorldViewer::Pass::AmbientOcclusion")
         this->DrawAmbientOcclusion(Info);
+        return;
+    }
+    case ReflectionProbePass:
+    {
+        STAT_ZONE("WorldViewer::Pass::ReflectionProbe")
+        auto& Ctrl{*this->GetOwnedPersonaControllerChecked()};
+        LWorldEye const Eye{*Ctrl.GetView()};
+        this->ReflectionProbe.Record(Info, {
+            .World = Ctrl.GetWorld(),
+            .Eye = Eye,
+            .Viewer = &Ctrl,
+            .DrawList = &this->DrawList,
+            .LightSet = this->PbrLightDescriptorSets[Info.Frame],
+            /* Without the debug output, which is about the view itself. */
+            .Preferences = this->WorldRenderPreferences & EWorldRenderFlags{EWorldRenderBits::All},
+            });
         return;
     }
     case WorkerPassCount:
@@ -1058,6 +1105,10 @@ void Jafg::WWorldViewer::PreDraw(LRenderInfo const& Info)
                 .PolygonMode = this->PolygonMode,
                 .AmbientOcclusionTexture = this->bAmbientOcclusionDrawn
                     ? this->AmbientOcclusionBindlessIndex : rhi::invalid_resource_index,
+                .ReflectionTexture = this->bReflectionProbeDrawn ? this->ReflectionProbe.GetSpecularTexture() : rhi::invalid_resource_index,
+                .IrradianceTexture = this->bReflectionProbeDrawn ? this->ReflectionProbe.GetIrradianceTexture() : rhi::invalid_resource_index,
+                .ReflectionDistanceTexture = this->bReflectionProbeDrawn ? this->ReflectionProbe.GetDistanceTexture() : rhi::invalid_resource_index,
+                .ReflectionCenter = this->ReflectionProbe.GetCenter(),
                 .Translucency = bTranslucency ? &Translucency : nullptr,
                 .Viewer = &Ctrl,
                 });

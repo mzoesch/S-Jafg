@@ -294,6 +294,8 @@ std::optional<Jafg::LStaticMesh::HostPrimitive> PullPrimitive(tg3_model const& M
         {
             DstVertex.Tangent = maths::zero_vector<LVec4F>;
         }
+        /* Needs the triangles of all primitives. @see #Jafg::ComputeVertexCurvature */
+        DstVertex.Curvature = 0.0f;
     }
 
     if (SrcPrimitive.indices >= 0)
@@ -324,6 +326,33 @@ std::optional<Jafg::LStaticMesh::HostPrimitive> PullPrimitive(tg3_model const& M
     return Primitive;
 }
 
+//#
+//# The name of the material of a primitive: Of its glTF material, else the element of the custom property "materials"
+//# of the mesh (an array with a name per primitive), for files that were exported without materials. Empty if neither.
+//#
+NODISCARD LString GetMaterialName(tg3_model const& Model, tg3_mesh const& Mesh, u32 PrimitiveIdx)
+{
+    if (i32 const Material{Mesh.primitives[PrimitiveIdx].material}; Material >= 0 && static_cast<u32>(Material) < Model.materials_count)
+    {
+        return Jafg::Gltf::ToString(Model.materials[Material].name);
+    }
+    tg3_value const* const Extras{Mesh.ext.extras};
+    if (!Extras || Extras->type != TG3_VALUE_OBJECT)
+    {
+        return {};
+    }
+    for (decltype(Extras->object_count) Idx{}; Idx < Extras->object_count; ++Idx)
+    {
+        tg3_kv_pair const& Property{Extras->object_data[Idx]};
+        if (tg3_str_equals_cstr(Property.key, "materials") && Property.value.type == TG3_VALUE_ARRAY
+            && PrimitiveIdx < Property.value.array_count && Property.value.array_data[PrimitiveIdx].type == TG3_VALUE_STRING)
+        {
+            return Jafg::Gltf::ToString(Property.value.array_data[PrimitiveIdx].string_val);
+        }
+    }
+    return {};
+}
+
 void PullMesh(tg3_model const& Model, LPath const& Path, u32 MeshIdx, Jafg::LStaticMesh::HostMesh& DstMesh)
 {
     check(MeshIdx < Model.meshes_count)
@@ -336,6 +365,7 @@ void PullMesh(tg3_model const& Model, LPath const& Path, u32 MeshIdx, Jafg::LSta
     {
         if (auto Primitive{::PullPrimitive(Model, Path, DstMesh.Name, PrimitiveIdx, SrcMesh.primitives[PrimitiveIdx])})
         {
+            Primitive->MaterialName = ::GetMaterialName(Model, SrcMesh, PrimitiveIdx);
             DstMesh.Primitives.push_back(std::move(*Primitive));
         }
     }
@@ -427,6 +457,30 @@ NODISCARD LMat4F GetLocalMatrix(tg3_node const& Node, LPath const& Path) noexcep
     return glm::translate(maths::identity<LMat4F>, LVec3F{Local.t})
         *  glm::mat4_cast(LQuatF{Local.r})
         *  glm::scale(maths::identity<LMat4F>, LVec3F{Local.s});
+}
+
+//# The roots of the default scene (or of the first one). All parentless nodes if the file has no scenes.
+NODISCARD TArray<i32> GetSceneRoots(tg3_model const& Model, TArray<i32> const& Parents)
+{
+    TArray<i32> Roots;
+    if (Model.scenes_count > 0)
+    {
+        u32 const SceneIdx{Model.default_scene >= 0 && static_cast<u32>(Model.default_scene) < Model.scenes_count
+            ? static_cast<u32>(Model.default_scene) : 0u};
+        tg3_scene const& Scene{Model.scenes[SceneIdx]};
+        Roots.assign(Scene.nodes, Scene.nodes + Scene.nodes_count);
+    }
+    else
+    {
+        for (auto Idx{0uz}; Idx < Parents.size(); ++Idx)
+        {
+            if (Parents[Idx] < 0)
+            {
+                Roots.push_back(static_cast<i32>(Idx));
+            }
+        }
+    }
+    return Roots;
 }
 
 //# The transform of a node in the space of the file (the product of all its parents and itself).
@@ -877,8 +931,8 @@ Jafg::LStaticMesh::EResult Jafg::Gltf::Parse(LPath const& Path, LModel& Out)
     tg3_parse_options_init(&Options);
     //# Skip image decoding.
     Options.images_as_is = 1;
-    //# Parse only what we know.
-    Options.skip_extras_values = 1;
+    //# Custom properties (extras) name the materials of meshes that were exported without any. @see #GetMaterialName
+    Options.skip_extras_values = 0;
     //# Only parse valid trees. Maybe disable in shipping?
     Options.validate_indices = 1;
     //# For external buffers (.gltf files with .bin files next to them).
@@ -1019,26 +1073,7 @@ Jafg::LStaticMesh::EResult Jafg::Gltf::PullSkeletalMesh(LModel const& Model, LPa
     check(Out.Primitives.empty())
 
     TArray<i32> const Parents{::GetNodeParents(*Model)};
-
-    /* The roots of the default scene (or the first one). All parentless nodes if the file has no scenes. */
-    TArray<i32> Roots;
-    if (Model->scenes_count > 0)
-    {
-        u32 const SceneIdx{Model->default_scene >= 0 && static_cast<u32>(Model->default_scene) < Model->scenes_count
-            ? static_cast<u32>(Model->default_scene) : 0u};
-        tg3_scene const& Scene{Model->scenes[SceneIdx]};
-        Roots.assign(Scene.nodes, Scene.nodes + Scene.nodes_count);
-    }
-    else
-    {
-        for (auto Idx{0uz}; Idx < Parents.size(); ++Idx)
-        {
-            if (Parents[Idx] < 0)
-            {
-                Roots.push_back(static_cast<i32>(Idx));
-            }
-        }
-    }
+    TArray<i32> const Roots{::GetSceneRoots(*Model, Parents)};
 
     /* Every node with a skinned mesh, depth-first. */
     TArray<i32> SkinnedNodes;
@@ -1119,6 +1154,7 @@ Jafg::LStaticMesh::EResult Jafg::Gltf::PullSkeletalMesh(LModel const& Model, LPa
             }
 
             auto& Dst{Out.Primitives.emplace_back()};
+            Dst.Name = MeshName;
             Dst.Vertices = std::move(Primitive->Vertices);
             Dst.Influences = std::move(Influences);
             Dst.Indices = std::move(Primitive->Indices);

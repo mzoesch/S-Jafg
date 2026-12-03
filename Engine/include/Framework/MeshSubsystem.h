@@ -102,6 +102,11 @@ public:
     //# buffers that were used for drawing until now (e.g., of a component that is torn down).
     //#
     void DeferRelease(TArray<rhi::mapped_device_buffer> Buffers) const;
+    //#
+    //# Keeps a reference to a resource until the frames that are in flight now have finished, e.g., a generated mesh
+    //# that was drawn until now and is replaced. Null is ignored.
+    //#
+    void DeferRelease(std::shared_ptr<void const> Resource) const;
     //# Frees the buffers of #DeferRelease that are due. Cheap if there are none. Called by their users once per frame.
     void ReleaseDeferred() const noexcept;
     //# Frees all buffers of #DeferRelease at once. Only while the device is idle (e.g., when the frontend is torn down).
@@ -137,6 +142,7 @@ private:
         //# The engine frame from which on the device no longer uses the buffers.
         u64 Frame;
         TArray<rhi::mapped_device_buffer> Buffers;
+        std::shared_ptr<void const> Resource;
     };
     mutable std::deque<LDeferredRelease> DeferredReleases;
 };

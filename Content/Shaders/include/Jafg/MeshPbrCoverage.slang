@@ -36,9 +36,10 @@ bool mesh_pbr_coverage_of(uint material_index, float2 uv, out float coverage, ou
     material = materials[material_index];
     // The material is uniform for the whole draw call.
     float alpha = 1.0;
-    if (pbr_material_uses_alpha(material) && material.base_color_texture != INVALID_INDEX)
+    uint alpha_texture = pbr_material_alpha_texture(material);
+    if (pbr_material_uses_alpha(material) && alpha_texture != INVALID_INDEX)
     {
-        alpha = bindless_textures[NonUniformResourceIndex(material.base_color_texture)]
+        alpha = bindless_textures[NonUniformResourceIndex(alpha_texture)]
             .Sample(samplers[NonUniformResourceIndex(material.sampler)], pbr_material_uv(material, uv)).a;
     }
     return pbr_material_coverage(material, alpha, coverage);

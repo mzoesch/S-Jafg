@@ -34,7 +34,19 @@ enum struct EWorldRenderBits: u32 /* Stable across slang. */
     //# Shadows of direct lights.
     ShowShadows         = 0x1 << 12,
 
-    All = std::numeric_limits<u32>::max(),
+    //#
+    //# Draws hair with channels of its texture instead of shading it: Its ambient occlusion, the random value per
+    //# strand and the intercept (from the root to the tip). In gray, or if several are set, as red, green and blue.
+    //# @see Content/Shaders/src/Hair.slang
+    //#
+    DebugHairOcclusion  = 0x1 << 13,
+    DebugHairRandom     = 0x1 << 14,
+    DebugHairIntercept  = 0x1 << 15,
+    //# Draws every surface with only what the reflection probe reflects at its roughness. @see LReflectionProbe
+    DebugReflections    = 0x1 << 16,
+
+    //# Everything that is shown normally, without the debug output.
+    All = std::numeric_limits<u32>::max() & ~(DebugHairOcclusion | DebugHairRandom | DebugHairIntercept | DebugReflections),
 };
 ENUM_STRUCT_FLAGS(EWorldRenderBits, EWorldRenderFlags)
 

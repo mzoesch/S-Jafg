@@ -3229,6 +3229,28 @@ void Jafg::WEditorWorldViewer::CreateRenderFlagsDropDown(LVec2F Where)
             this->OnWorldRenderBitSelected(EWorldRenderBits::ShowShadows);
             return !!(this->GetWorldRenderPreferences() & EWorldRenderBits::ShowShadows);
         }),
+        LDropDownNodeSeparator{.DisplayName="HAIR TEXTURE"},
+        CreateDropDownCheckmark("Debug Hair AO", !!(this->GetWorldRenderPreferences() & EWorldRenderBits::DebugHairOcclusion), [this]
+        {
+            this->OnWorldRenderBitSelected(EWorldRenderBits::DebugHairOcclusion);
+            return !!(this->GetWorldRenderPreferences() & EWorldRenderBits::DebugHairOcclusion);
+        }),
+        CreateDropDownCheckmark("Debug Hair Random", !!(this->GetWorldRenderPreferences() & EWorldRenderBits::DebugHairRandom), [this]
+        {
+            this->OnWorldRenderBitSelected(EWorldRenderBits::DebugHairRandom);
+            return !!(this->GetWorldRenderPreferences() & EWorldRenderBits::DebugHairRandom);
+        }),
+        CreateDropDownCheckmark("Debug Hair Intercept", !!(this->GetWorldRenderPreferences() & EWorldRenderBits::DebugHairIntercept), [this]
+        {
+            this->OnWorldRenderBitSelected(EWorldRenderBits::DebugHairIntercept);
+            return !!(this->GetWorldRenderPreferences() & EWorldRenderBits::DebugHairIntercept);
+        }),
+        LDropDownNodeSeparator{.DisplayName="REFLECTIONS"},
+        CreateDropDownCheckmark("Debug Reflection Probe", !!(this->GetWorldRenderPreferences() & EWorldRenderBits::DebugReflections), [this]
+        {
+            this->OnWorldRenderBitSelected(EWorldRenderBits::DebugReflections);
+            return !!(this->GetWorldRenderPreferences() & EWorldRenderBits::DebugReflections);
+        }),
         });
 }
 
@@ -4699,6 +4721,20 @@ void Jafg::WEditorWorldViewerWorldInspector::UpdateContainerValues()
                 .Field = World->GetMutableIblSpecularIntensity(),
                 .Default = 1.0f,
                 });
+            AddProperty(Array, TEditorNodeCreateInfo<f32>{
+                .Viewport = this->GetViewport(),
+                .Flags = EJxxFieldBits::EditorEditable,
+                .RecordName = "ReflectionFadeStart",
+                .Field = World->GetMutableReflectionFadeStart(),
+                .Default = 30.0f,
+                });
+            AddProperty(Array, TEditorNodeCreateInfo<f32>{
+                .Viewport = this->GetViewport(),
+                .Flags = EJxxFieldBits::EditorEditable,
+                .RecordName = "ReflectionFadeEnd",
+                .Field = World->GetMutableReflectionFadeEnd(),
+                .Default = 60.0f,
+                });
         }
 
         TArray<LString> Categories; Categories.reserve(Layout.size());
@@ -4824,6 +4860,10 @@ void Jafg::AEditorPersonaControllerComponent::RecordCustomDraw(LActorRenderInfo 
 {
     STAT_FUNCTION()
     Super::RecordCustomDraw(Info, Packet);
+    if (!Info.bOverlays)
+    {
+        return;
+    }
     if (Info.PreferredMaterial)
     {
         /* Gizmos are no part of the scene. Therefore, they cannot use this material. */

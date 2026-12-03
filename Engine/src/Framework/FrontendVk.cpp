@@ -508,7 +508,7 @@ void Jafg::LFrontendVk::Initialize(LClassOuter* Outer)
     VULKAN_HPP_DEFAULT_DISPATCHER.init(*this->Vk_Instance);
 
     this->Vk_PickPhysicalDevice();
-    this->Vk_SetMaxMsaaSamples();
+    this->Vk_SetMsaaSamples();
 
     /*
      * In order to create the best and optimal preferences for Vulkan, we first create a new surface to query
@@ -1110,7 +1110,24 @@ rhi::device_image Jafg::LFrontendVk::Vk_CreateDeviceLocalImage(vk::ImageCreateIn
 rhi::device_image Jafg::LFrontendVk::Vk_StageLinearImage(LStageLinearImageCreateInfo const& Info) const
 {
     check(Info.Data)
-    auto N{static_cast<std::size_t>(rhi::vk_bytes_per_pixel(Info.Info.format) * Info.Info.extent.width * Info.Info.extent.height)};
+    check(!Info.bAllMips || Info.Info.extent.depth == 1)
+    std::size_t N{0};
+    TArray<vk::BufferImageCopy> Regions;
+    for (u32 Level{0}; Level < (Info.bAllMips ? Info.Info.mipLevels : 1u); ++Level)
+    {
+        vk::Extent3D const Extent{
+            std::max(Info.Info.extent.width >> Level, 1u), std::max(Info.Info.extent.height >> Level, 1u), Info.Info.extent.depth
+            };
+        Regions.push_back(vk::BufferImageCopy{
+            .bufferOffset = N,
+            .bufferRowLength = 0,
+            .bufferImageHeight = 0,
+            .imageSubresource = {vk::ImageAspectFlagBits::eColor, Level, 0, 1},
+            .imageOffset = {0, 0, 0},
+            .imageExtent = Extent
+            });
+        N += static_cast<std::size_t>(rhi::vk_bytes_per_pixel(Info.Info.format)) * Extent.width * Extent.height;
+    }
     auto StagingBuffer{this->Vk_CreateMappedBuffer({.size = N, .usage = vk::BufferUsageFlagBits::eTransferSrc})};
     std::memcpy(StagingBuffer.data(), Info.Data, N);
 
@@ -1131,19 +1148,11 @@ rhi::device_image Jafg::LFrontendVk::Vk_StageLinearImage(LStageLinearImageCreate
 
     {
         auto CommandBuffer{this->Vk_BeginSingleTimeCommands()};
-        vk::BufferImageCopy Region{
-            .bufferOffset = 0,
-            .bufferRowLength = 0,
-            .bufferImageHeight = 0,
-            .imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1},
-            .imageOffset = {0, 0, 0},
-            .imageExtent = Info.Info.extent
-            };
-        CommandBuffer.copyBufferToImage(*StagingBuffer, *Image, vk::ImageLayout::eTransferDstOptimal, Region);
+        CommandBuffer.copyBufferToImage(*StagingBuffer, *Image, vk::ImageLayout::eTransferDstOptimal, Regions);
         this->Vk_EndSingleTimeCommands(std::move(CommandBuffer));
     }
 
-    if (Info.Info.mipLevels > 1)
+    if (Info.Info.mipLevels > 1 && !Info.bAllMips)
     {
         check( Info.Info.extent.depth == 1 && "Vk_StageLinearImage does currently only support 2D images with mipmaps." )
         this->Vk_Generate2DMipMaps(
@@ -1664,9 +1673,9 @@ void Jafg::LFrontendVk::Vk_PickPhysicalDevice()
     return;
 }
 
-void Jafg::LFrontendVk::Vk_SetMaxMsaaSamples()
+void Jafg::LFrontendVk::Vk_SetMsaaSamples()
 {
-    LOG_VERBOSE(LogVulkan, "Determining max usable MSAA sample count.")
+    LOG_VERBOSE(LogVulkan, "Determining the MSAA sample count.")
 
     check( *this->Vk_PhysicalDevice )
 
@@ -1676,9 +1685,19 @@ void Jafg::LFrontendVk::Vk_SetMaxMsaaSamples()
         & PhysicalDeviceProperties.limits.framebufferDepthSampleCounts
         };
 
-    this->Vk_MaxMsaaSampleCount = rhi::vk_get_max_msaa_sample(this->Vk_MsaaSampleLimits);
+    vk::SampleCountFlagBits const Max{rhi::vk_get_max_msaa_sample(this->Vk_MsaaSampleLimits)};
 
-    LOG_VERBOSE(LogVulkan, "Max usable sample count: [{}].", vk::to_string(this->Vk_MaxMsaaSampleCount))
+    /* The most that the user wants (zero is as many as possible), of those that the device supports. */
+    u32 const Wanted{*GetSingleton<JUserPreferences>().MsaaSamples};
+    vk::SampleCountFlags Allowed{this->Vk_MsaaSampleLimits};
+    if (Wanted > 0)
+    {
+        Allowed &= vk::SampleCountFlags{static_cast<vk::SampleCountFlags::MaskType>((std::bit_floor(Wanted) << 1u) - 1u)};
+    }
+    this->Vk_MsaaSampleCount = Allowed ? rhi::vk_get_max_msaa_sample(Allowed) : vk::SampleCountFlagBits::e1;
+
+    LOG_VERBOSE(LogVulkan, "Using [{}] MSAA samples ([{}] wanted, at most [{}] supported).", vk::to_string(this->Vk_MsaaSampleCount)
+        , Wanted == 0 ? LString{"max"} : algo::sprintf("{}", Wanted), vk::to_string(Max))
 
     return;
 }

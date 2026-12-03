@@ -81,6 +81,12 @@ void Jafg::AGimbalComponent::Recenter(bool bInstant /* = false */) noexcept
     this->bRecentering = !this->IsCentered();
 }
 
+void Jafg::AGimbalComponent::SetPivot(LWorldVec3 const& InPivot) noexcept
+{
+    this->Pivot = InPivot;
+    this->Apply();
+}
+
 Jafg::AGimbalComponent* Jafg::AGimbalComponent::FindAbove(ASceneComponent& Comp) noexcept
 {
     for (ASceneComponent* It{&Comp}; It; It = It->GetParent())

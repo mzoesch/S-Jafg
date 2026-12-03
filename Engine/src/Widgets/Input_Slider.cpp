@@ -66,6 +66,22 @@ void Jafg::WInput_Slider::Construct()
         ;
 }
 
+void Jafg::WInput_Slider::SetValue(f64 const InValue, bool const bCallEvent /* = false */)
+{
+    f64 const Clamped{maths::clamp(InValue, this->Minimum, this->Maximum)};
+    this->Value = this->Step > 0.0 ? maths::round(Clamped / this->Step) * this->Step : Clamped;
+    /* Before the construction, the value is only remembered. */
+    if (this->SliderRegion && this->EditableTextButton)
+    {
+        this->SliderRegion->Value = this->Maximum > this->Minimum ? (this->Value - this->Minimum) / (this->Maximum - this->Minimum) : 0.0;
+        this->EditableTextButton->SetContent(this->GetFormattedValueString());
+    }
+    if (bCallEvent)
+    {
+        (void)this->OnValueChanged.InvokeIfBound(this->Value);
+    }
+}
+
 LString Jafg::WInput_Slider::GetFormattedValueString() const noexcept
 {
     if (this->Step > 0.0)

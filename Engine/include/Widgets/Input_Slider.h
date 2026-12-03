@@ -40,6 +40,12 @@ public:
     NODISCARD constexpr f64 GetMinimum() const noexcept { return this->Minimum; }
     NODISCARD constexpr f64 GetMaximum() const noexcept { return this->Maximum; }
 
+    //#
+    //# Moves the slider to a value, e.g., to show a value that changed elsewhere. Clamped into the bounds and rounded to
+    //# the step. Only calls #OnValueChanged if #bCallEvent.
+    //#
+    void SetValue(f64 InValue, bool bCallEvent = false);
+
     EVENT_DECL(OnValueChanged, void(f64 Value))
 
 private:

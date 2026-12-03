@@ -22,6 +22,7 @@ void Jafg::LSkeletalMesh::Finalize()
     check(this->Skeleton)
 
     this->VertexCount = 0;
+    this->SkinnedVertexCount = 0;
     this->BindAabb = maths::identity<LWorldAabb3>;
     this->JointRadii.assign(this->Skeleton->GetJointCount(), 0.0f);
 
@@ -32,12 +33,42 @@ void Jafg::LSkeletalMesh::Finalize()
         JointOrigins[Idx] = LVec3F{glm::inverse(this->Skeleton->Joints[Idx].InverseBind)[3]};
     }
 
+    /* In the bind pose. The skinning scales it with the joints. */
+    {
+        TArray<LCurvaturePrimitive> CurvaturePrimitives;
+        CurvaturePrimitives.reserve(this->Primitives.size());
+        for (auto& Primitive: this->Primitives)
+        {
+            CurvaturePrimitives.push_back({.Vertices = Primitive.Vertices, .Indices = Primitive.Indices});
+        }
+        ComputeVertexCurvature(CurvaturePrimitives);
+    }
+
     for (auto& Primitive: this->Primitives)
     {
         check(Primitive.Vertices.size() == Primitive.Influences.size())
 
-        Primitive.FirstVertex = this->VertexCount;
+        /* Rigid if one joint moves every vertex entirely. */
+        Primitive.RigidJoint.reset();
+        if (!Primitive.Influences.empty())
+        {
+            u16 const Joint{Primitive.Influences.front().Joints[0]};
+            bool const bRigid{algo::all_of(Primitive.Influences, [Joint](LSkinInfluence const& Influence)
+            {
+                return Influence.Joints[0] == Joint && Influence.Weights[0] >= 0.9999f;
+            })};
+            if (bRigid)
+            {
+                Primitive.RigidJoint = Joint;
+            }
+        }
+
         this->VertexCount += static_cast<u32>(Primitive.Vertices.size());
+        Primitive.FirstVertex = Primitive.RigidJoint ? 0u : this->SkinnedVertexCount;
+        if (!Primitive.RigidJoint)
+        {
+            this->SkinnedVertexCount += static_cast<u32>(Primitive.Vertices.size());
+        }
 
         for (auto Idx{0uz}; Idx < Primitive.Vertices.size(); ++Idx)
         {
@@ -58,6 +89,18 @@ void Jafg::LSkeletalMesh::Finalize()
     }
 }
 
+std::optional<u32> Jafg::LSkeletalMesh::FindPrimitive(LStringView PrimitiveName) const noexcept
+{
+    for (auto Idx{0uz}; Idx < this->Primitives.size(); ++Idx)
+    {
+        if (this->Primitives[Idx].Name == PrimitiveName)
+        {
+            return static_cast<u32>(Idx);
+        }
+    }
+    return std::nullopt;
+}
+
 void Jafg::LSkeletalMesh::LoadToDevice()
 {
     LOG_TRACE(LogRhi, "[{}]: Loading skeletal mesh to device.", this->Path)
@@ -65,6 +108,13 @@ void Jafg::LSkeletalMesh::LoadToDevice()
     for (auto& Primitive: this->Primitives)
     {
         Primitive.DeviceIndices = ::StageIndices(Primitive.Indices);
+        if (Primitive.RigidJoint)
+        {
+            Primitive.DeviceVertices = Jafg::Detail::GMutableEngine->GetLocalEgo().GetFrontend().Vk_StageBuffer(Jafg::LStageBufferCreateInfo::Vertex({
+                .BufferCopy = vk::BufferCopy{0, 0, sizeof(LStaticMesh::Vertex) * Primitive.Vertices.size()},
+                .Data = Primitive.Vertices.data(),
+                }));
+        }
     }
 }
 

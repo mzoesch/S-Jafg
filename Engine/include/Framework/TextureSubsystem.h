@@ -90,6 +90,11 @@ public:
     void AddTextureToGlobalBindlessArray(LTexture2* Texture);
     //# Public private function of jafg. Do not use.
     NODISCARD std::optional<rhi::resource_index_t> _Vk_AddTransientImageToGlobalBindlessArray(vk::ImageView const& ImageView);
+    //#
+    //# Public private function of jafg. Do not use.
+    //# Frees a slot of #_Vk_AddTransientImageToGlobalBindlessArray for other images. The device must no longer use it.
+    //#
+    void _Vk_RemoveTransientImageFromGlobalBindlessArray(rhi::resource_index_t Index) noexcept;
     //# Public private function of jafg. Do not use.
     void _Vk_AllocateBindlessPool();
     NODISCARD FORCEINLINE auto const& Vk_GetBindlessTextureArrayDescriptorPool() const noexcept { return this->BindlessTextureArrayDescriptorPool; }

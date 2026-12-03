@@ -69,6 +69,8 @@ void Jafg::LPbrMaterialParameters::ToDevice(SSBO::BindlessPbrMaterial& Data) con
     Data.Sampler = this->Sampler;
     Data.Flags = this->Flags;
     Data.GeometryThinWalled = this->GeometryThinWalled ? 1u : 0u;
+
+    Data.ShaderParameters = this->ShaderParameters;
 }
 
 Jafg::LPbrMaterialParameters Jafg::LPbrMaterialParameters::FromDevice(SSBO::BindlessPbrMaterial const& Data) noexcept
@@ -131,6 +133,8 @@ Jafg::LPbrMaterialParameters Jafg::LPbrMaterialParameters::FromDevice(SSBO::Bind
     Result.Sampler = Data.Sampler;
     Result.Flags = Data.Flags;
     Result.GeometryThinWalled = Data.GeometryThinWalled != 0u;
+
+    Result.ShaderParameters = Data.ShaderParameters;
 
     return Result;
 }

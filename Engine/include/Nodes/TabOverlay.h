@@ -52,6 +52,10 @@ struct LTabOverlayPossibilities
 //# A tab overlay is an overlay widget with a switcher and a selector container.
 //# It automatically provides common standard tab logic to its children.
 //#
+//# By default, its tabs dock (as in the editor): They can be closed, moved, split and dragged to other overlays of its
+//# #LTabOverlayPossibilities, which it needs then. With #bFixedTabs, they only select (e.g., the pages of a menu of a
+//# game), and it needs no possibilities.
+//#
 DECLARE_JAFG_WIDGET_WITH_FACTORY(LFactoryTabOverlay)
 class ENGINE_API WTabOverlay : public WOverlay
 {
@@ -118,6 +122,17 @@ public:
     }
 
     void SetSelectedTab(WTabOverlaySelector& Target);
+    //# The tab whose panel is shown. Empty without tabs.
+    NODISCARD std::optional<Tab> GetSelectedTab() const noexcept;
+
+    //#
+    //# Whether the tabs stay where they are registered: Pressing a selector only selects its tab. Nothing closes,
+    //# moves, splits or drags them, and their selectors have no close button. Set before the first tab is registered.
+    //#
+    NODISCARD FORCEINLINE constexpr bool HasFixedTabs() const noexcept { return this->bFixedTabs; }
+
+    //# After another tab was selected (also the first one that is registered). Not while tabs are moved elsewhere.
+    EVENT_DECL(OnSelectedTabChanged, void(WTabOverlay& Self, Tab const& Selected))
 
 private:
 
@@ -127,6 +142,7 @@ private:
 
     TArray<Tab> Tabs;
     LTabOverlayPossibilities* Possibilities{};
+    bool bFixedTabs{};
 
     //# The class that wraps the tab buttons and the switcher.
     WParent* Wrapper{};
@@ -178,10 +194,18 @@ struct LFactoryTabOverlay : NODE_FACTORY_PARENT(WTabOverlay)
     NODE_FACTORY_BODY(WTabOverlay)
 
     JAFG_NODE_FACTORY_DELEGATE_BINDINGS(DefaultSelectorDelegate, DefaultSelectorDelegate)
+    JAFG_NODE_FACTORY_DELEGATE_BINDINGS(OnSelectedTabChanged, OnSelectedTabChanged)
 
     decltype(auto) Possibilities(this auto&& Self, LTabOverlayPossibilities& Possibilities) noexcept
     {
         NODE_FACTORY_SELF().Possibilities = &Possibilities;
+        return NODE_FACTORY_RESULT();
+    }
+    //# @see WTabOverlay::HasFixedTabs. Before any tab (operator[]).
+    decltype(auto) FixedTabs(this auto&& Self, bool bFixed) noexcept
+    {
+        check(DETAIL_JAFG_NODE_FACTORY_SELF().Tabs.empty())
+        NODE_FACTORY_SELF().bFixedTabs = bFixed;
         return NODE_FACTORY_RESULT();
     }
 
@@ -213,6 +237,11 @@ protected:
         this->LeftIcon = Info.Icon.GetResolved();
         return;
     }
+
+public:
+
+    //# Removes the button that closes the tab (e.g., for fixed tabs). @see WTabOverlay::HasFixedTabs
+    void RemoveCloseButton() noexcept;
 
 private:
 

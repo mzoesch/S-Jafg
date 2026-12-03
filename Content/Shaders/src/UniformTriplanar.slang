@@ -11,6 +11,7 @@ struct FRInput
     float3 normal: NORMAL;
     float2 uv: TEXCOORD0;
     float4 tangent: TANGENT;
+    float curvature: CURVATURE;
 
     float3 face_normal: FACENORMAL;
     float3 scale: SCALE;
@@ -30,6 +31,7 @@ FRInput vertMain(Jafg::StaticMeshVertex input)
     result.uv = input.uv;
     /* Not normalized: Meshes without tangents have zero ones. Mirroring flips the handedness of the frame. */
     result.tangent = float4(mul(model, input.tangent.xyz), determinant(model) < 0.0 ? -input.tangent.w : input.tangent.w);
+    result.curvature = Jafg::static_mesh_world_curvature(model, input.normal, input.curvature);
 
     result.face_normal = input.normal;
     /* TODO: We may want to provide the scale as a host input. */
@@ -51,5 +53,5 @@ float4 fragMain(FRInput input): SV_TARGET
         + n.z * float2(s.x, s.y);
 
     return Jafg::evaluate_pbr_sv_target(material, samplers[material.sampler]
-        , input.translation, input.normal, input.uv * uv_scale, input.tangent);
+        , input.translation, input.normal, input.uv * uv_scale, input.tangent, input.curvature);
 }

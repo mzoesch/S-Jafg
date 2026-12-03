@@ -48,6 +48,8 @@ struct LStageLinearImageCreateInfo
 {
     void const* Data;
     vk::ImageCreateInfo Info;
+    //# Whether #Data holds every mip level (the largest first, tightly packed). Else, it is the first one and the device generates the others.
+    bool bAllMips{};
 };
 
 class LFrontendVk final :
@@ -109,7 +111,11 @@ public:
     //# Late function. Only available if at least one surface was created.
     ENGINE_API TArray<rhi::present_mode> Vk_GetAvailablePresentModes() const noexcept;
 
-    FORCEINLINE vk::SampleCountFlagBits Vk_GetMaxMsaaSampleCount() const noexcept { return this->Vk_MaxMsaaSampleCount; }
+    //#
+    //# The samples of everything that is multisampled (every pipeline is made for them): The preference of the user
+    //# (#JUserPreferences::MsaaSamples), as far as the device supports it. Decided once at startup.
+    //#
+    FORCEINLINE vk::SampleCountFlagBits Vk_GetMsaaSampleCount() const noexcept { return this->Vk_MsaaSampleCount; }
     FORCEINLINE vk::SampleCountFlags Vk_GetMsaaSampleLimits() const noexcept { return this->Vk_MsaaSampleLimits; }
     //#
     //# Whether pipelines can draw into several viewports at once, with the vertex shader writing the viewport index
@@ -241,7 +247,7 @@ private:
     void Vk_SetupDebugUtilsMessenger();
 #endif /* !JAFG_IN_SHIPPING */
     void Vk_PickPhysicalDevice();
-    void Vk_SetMaxMsaaSamples();
+    void Vk_SetMsaaSamples();
     void Vk_CreateLogicalDevice(LSurface const& QuerySurface);
     void Vk_CreateVma();
 
@@ -283,7 +289,7 @@ private:
     vk::raii::PhysicalDevice Vk_PhysicalDevice{ nullptr };
     vk::PhysicalDeviceMemoryProperties Vk_PhysicalDeviceMemoryProperties;
 
-    vk::SampleCountFlagBits Vk_MaxMsaaSampleCount{ vk::SampleCountFlagBits::e1 };
+    vk::SampleCountFlagBits Vk_MsaaSampleCount{ vk::SampleCountFlagBits::e1 };
     vk::SampleCountFlags Vk_MsaaSampleLimits{};
     bool Vk_bViewportArrays{};
     u32 Vk_MaxViewports{ 1u };

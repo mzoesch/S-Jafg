@@ -4,6 +4,7 @@
 #include "Jafg/WorldData.slang"
 #include "Jafg/PbrMaterial.slang"
 #include "Jafg/PbrShadowView.slang"
+#include "Jafg/Octahedral.slang"
 
 namespace Jafg
 {
@@ -131,6 +132,8 @@ struct PbrGeometry
     float4 frag_coord;
     /// SV_IsFrontFace. Back faces of double sided materials are shaded with flipped normals.
     bool front_facing;
+    /// How much the surface bends (1 / m), interpolated from the vertices. @see static_mesh_world_curvature
+    float curvature;
 };
 
 /// What the material does to the pixel.
@@ -176,6 +179,18 @@ struct PbrSurface
 
     /// Linear emitted radiance below the coat and the fuzz.
     float3 emission;
+
+    ///
+    /// The shading normal of the base (world space, need not be normalized) of shaders that bring their own, e.g. the
+    /// iris of an eye below its cornea. Zero for the one of the geometry, perturbed by the normal map. The coat keeps
+    /// the one of the geometry unless coat_normal is set.
+    ///
+    float3 base_normal;
+    ///
+    /// The shading normal of the coat (world space, need not be normalized) of shaders that bring their own, e.g. a
+    /// film of oil that follows the wrinkles of skin. Zero for the one of the geometry, perturbed by the coat normal map.
+    ///
+    float3 coat_normal;
 };
 
 /// Precomputed per-pixel values shared by all lights.
@@ -321,15 +336,34 @@ struct PbrIncidentLight
 /// Main entry point to evaluate a pbr material for a given surface point.
 PbrResult evaluate_pbr(PbrMaterial material, PbrGeometry geometry, bool translucent)
 {
-    static_assert(sizeof(Jafg::PbrMaterial) == 304, "Unexpected struct size");
+    SamplerState sampler = samplers[NonUniformResourceIndex(material.sampler)];
+    PbrSurface surface = evaluate_pbr_surface(material, sampler, pbr_material_uv(material, geometry.uv));
+    return evaluate_pbr_lighting(material, geometry, surface, translucent);
+}
+
+///
+/// The properties of a pbr material at the texture coordinates of the material (see pbr_material_uv): Its factors
+/// multiplied with its textures. For shaders that change some of them before they are lit (see evaluate_pbr_lighting).
+///
+PbrSurface evaluate_pbr_surface(PbrMaterial material, SamplerState sampler, float2 uv)
+{
+    return _evaluate_surface(material, sampler, uv);
+}
+
+///
+/// The light that a surface point with the given properties reflects (and emits) towards the camera. Everything that
+/// is not part of the surface (the coat, the fuzz, the transmission, the normal maps, ...) comes from the material.
+/// @see evaluate_pbr, which resolves the surface from the material first.
+///
+PbrResult evaluate_pbr_lighting(PbrMaterial material, PbrGeometry geometry, PbrSurface surface, bool translucent)
+{
+    static_assert(sizeof(Jafg::PbrMaterial) == 480, "Unexpected struct size");
     static_assert(sizeof(Jafg::PbrLight) == 96, "Unexpected struct size");
     static_assert(sizeof(Jafg::PbrShadowView) == 96, "Unexpected struct size");
-    static_assert(sizeof(Jafg::WorldData) == 208, "Unexpected struct size");
+    static_assert(sizeof(Jafg::WorldData) == 240, "Unexpected struct size");
 
     SamplerState sampler = samplers[NonUniformResourceIndex(material.sampler)];
     float2 uv = pbr_material_uv(material, geometry.uv);
-
-    PbrSurface surface = _evaluate_surface(material, sampler, uv);
 
     PbrResult result;
     result.coverage = surface.coverage;
@@ -352,7 +386,17 @@ PbrResult evaluate_pbr(PbrMaterial material, PbrGeometry geometry, bool transluc
     }
 
     PbrShadingContext ctx = _make_shading_context(material, sampler, surface, geometry.world_pos, geometric_normal
-        , uv, tangent, translucent);
+        , uv, tangent, geometry.curvature, translucent);
+
+#if JAFG_WITH_EDITOR
+    if (_should_show(WORLD_FLAG_DEBUG_REFLECTIONS))
+    {
+        result.radiance = lerp(_sample_reflection(_reflection_direction(ctx.world_pos, ctx.r, ctx.roughness), ctx.roughness), world_data.ambient.xyz
+            , _reflection_fade(ctx.world_pos))
+            * surface.coverage;
+        return result;
+    }
+#endif /* JAFG_WITH_EDITOR */
 
     // The descriptor range is set to exactly the number of uploaded lights.
     uint light_count;
@@ -394,13 +438,15 @@ PbrResult evaluate_pbr(PbrMaterial material, PbrGeometry geometry, bool transluc
         direct += contribution;
     }
 
-    // Ambient, so that unlit surfaces are not pitch-black. Treated as a uniform environment radiance until
-    // we have IBL. Occlusion only affects indirect light, direct light is occluded by the shadows above.
+    // Ambient: What the reflection probe of the view sees around the surface, and at least the uniform ambient light,
+    // so that unlit surfaces are not pitch-black. Occlusion only affects indirect light, direct light is occluded by
+    // the shadows above.
     // The screen space occlusion and the one of the material describe the same thing at different scales. Taking
     // the stronger one avoids darkening creases twice. Translucent surfaces are not part of the screen space one.
     float occlusion = translucent ? surface.occlusion : min(surface.occlusion, _sample_screen_space_occlusion(geometry.world_pos));
-    float3 ambient_radiance = world_data.ambient.xyz;
-    float3 ambient = _evaluate_ambient(ctx, ambient_radiance) * occlusion;
+    PbrAmbientLight ambient_light = _ambient_light(ctx);
+    float3 ambient = _evaluate_ambient(ctx, ambient_light) * occlusion;
+    float3 ambient_radiance = ambient_light.diffuse;
 
     float3 emission = surface.emission * _emission_transmittance(ctx);
 
@@ -422,7 +468,7 @@ PbrResult evaluate_pbr(PbrMaterial material, PbrGeometry geometry, bool transluc
 
 /// Evaluates an opaque pbr material for a front facing surface point. For shaders that bring their own geometry.
 float4 evaluate_pbr_sv_target(PbrMaterial material, SamplerState sampler
-    , float3 translation, float3 normal, float2 uv, float4 tangent
+    , float3 translation, float3 normal, float2 uv, float4 tangent, float curvature
     )
 {
     PbrGeometry geometry;
@@ -432,6 +478,7 @@ float4 evaluate_pbr_sv_target(PbrMaterial material, SamplerState sampler
     geometry.tangent = tangent;
     geometry.frag_coord = float4(0.0, 0.0, 0.0, 1.0);
     geometry.front_facing = true;
+    geometry.curvature = curvature;
 
     PbrResult result = evaluate_pbr(material, geometry, false);
     return float4(result.radiance, 1.0);
@@ -481,6 +528,113 @@ bool _should_show_light_type(uint type)
 #else /* JAFG_WITH_EDITOR */
     return true;
 #endif /* !JAFG_WITH_EDITOR */
+}
+
+//////////////////////////////////////////////////////////////////////////
+// Reflection probe.
+//////////////////////////////////////////////////////////////////////////
+
+/// The light that a surface of a perceptual roughness reflects along a direction, from the reflection probe of the view.
+/// Black without one. @see Jafg::LReflectionProbe
+float3 _sample_reflection(float3 direction, float roughness)
+{
+    if (world_data.reflection_texture == INVALID_INDEX)
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+    Texture2D map = bindless_textures[NonUniformResourceIndex(world_data.reflection_texture)];
+    uint width;
+    uint height;
+    uint levels;
+    map.GetDimensions(0u, width, height, levels);
+    return map.SampleLevel(samplers[JAFG_SAMPLER_LINEAR_CLAMP_TO_EDGE], octahedral_encode(direction)
+        , saturate(roughness) * float(levels - 1u)).rgb;
+}
+
+/// Parallax correction of the reflections (@see _reflection_direction): How many steps along a ray, up to the end of
+/// the fade of the probe, and how far a ray may be behind what the probe sees there and still hit it (m, plus a share of
+/// the distance). Rougher reflections are too blurry to need it.
+static const uint PARALLAX_STEPS = 12u;
+/// Halvings of the step in which a ray hits, for where exactly.
+static const uint PARALLAX_REFINEMENTS = 4u;
+static const float PARALLAX_THICKNESS = 0.4;
+static const float PARALLAX_MAX_ROUGHNESS = 0.6;
+/// Up to this roughness fully, then less and less up to PARALLAX_MAX_ROUGHNESS, so that the edges of what is hit (as
+/// coarse as the distance map) do not show sharply on rough surfaces.
+static const float PARALLAX_FULL_ROUGHNESS = 0.25;
+
+///
+/// Where a reflection from a point along a direction is seen in the maps of the reflection probe (parallax): The ray is
+/// marched through the distance map of the probe until it is first behind what the probe sees, which is what it hits,
+/// so that what is near is where it would be seen from the point, not from the probe. Rays that pass behind something
+/// (farther behind it than it is thick) or hit nothing keep their direction. Like screen space reflections, but in all
+/// directions around the probe.
+///
+float3 _reflection_direction(float3 world_pos, float3 direction, float roughness)
+{
+    if (world_data.reflection_distance_texture == INVALID_INDEX || roughness > PARALLAX_MAX_ROUGHNESS)
+    {
+        return direction;
+    }
+    Texture2D map = bindless_textures[NonUniformResourceIndex(world_data.reflection_distance_texture)];
+    SamplerState nearest = samplers[JAFG_SAMPLER_NEAREST_CLAMP_TO_EDGE];
+    float3 from_center = world_pos - world_data.reflection_center;
+    float reach = max(world_data.reflection_fade_end, 1.0);
+    // Away from the surface itself, which the probe sees as well.
+    float start = 0.02 + 0.02 * length(from_center);
+
+    float3 p = from_center + direction * start;
+    float previous_t = start;
+    float previous_gap = length(p) - map.SampleLevel(nearest, octahedral_encode(p), 0.0).r;
+    for (uint i = 1u; i <= PARALLAX_STEPS; ++i)
+    {
+        float f = float(i) / float(PARALLAX_STEPS);
+        float t = start + (reach - start) * f * f;
+        p = from_center + direction * t;
+        float seen = map.SampleLevel(nearest, octahedral_encode(p), 0.0).r;
+        float gap = length(p) - seen;
+        if (gap >= 0.0 && previous_gap < 0.0 && gap < PARALLAX_THICKNESS + 0.1 * seen)
+        {
+            // Between the last step in front and the first one behind.
+            float near = previous_t;
+            float far = t;
+            float near_gap = previous_gap;
+            float far_gap = gap;
+            for (uint j = 0u; j < PARALLAX_REFINEMENTS; ++j)
+            {
+                float middle = 0.5 * (near + far);
+                float3 q = from_center + direction * middle;
+                float middle_gap = length(q) - map.SampleLevel(nearest, octahedral_encode(q), 0.0).r;
+                if (middle_gap < 0.0)
+                {
+                    near = middle;
+                    near_gap = middle_gap;
+                }
+                else
+                {
+                    far = middle;
+                    far_gap = middle_gap;
+                }
+            }
+            float hit = lerp(near, far, saturate(near_gap / min(near_gap - far_gap, -1e-6)));
+            float weight = 1.0 - smoothstep(PARALLAX_FULL_ROUGHNESS, PARALLAX_MAX_ROUGHNESS, roughness);
+            return lerp(direction, normalize(from_center + direction * hit), weight);
+        }
+        previous_gap = gap;
+        previous_t = t;
+    }
+    return direction;
+}
+
+/// The light that a surface facing a direction diffuses, from the reflection probe of the view. Black without one.
+float3 _sample_irradiance(float3 normal)
+{
+    if (world_data.irradiance_texture == INVALID_INDEX)
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+    return bindless_textures[NonUniformResourceIndex(world_data.irradiance_texture)]
+        .SampleLevel(samplers[JAFG_SAMPLER_LINEAR_CLAMP_TO_EDGE], octahedral_encode(normal), 0.0).rgb;
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -713,7 +867,12 @@ PbrSurface _evaluate_surface(PbrMaterial material, SamplerState sampler, float2 
     }
     // OpenPBR scales the base color of both, the dielectric and the metal.
     surface.base_color = saturate(base_color.rgb) * saturate(material.base_weight);
-    surface.covered = pbr_material_coverage(material, base_color.a, surface.coverage);
+    float alpha = base_color.a;
+    if ((material.flags & PBR_MATERIAL_FLAG_ALPHA_FROM_SHADER_0) != 0u)
+    {
+        alpha = material.shader_texture_0 != INVALID_INDEX ? _sample(material.shader_texture_0, sampler, uv).a : 1.0;
+    }
+    surface.covered = pbr_material_coverage(material, alpha, surface.coverage);
 
     // AO, roughness, metalness (ARM): R = AO, G = roughness, B = metalness.
     // The texture is stored as UNORM, so the values are already linear.
@@ -771,6 +930,9 @@ PbrSurface _evaluate_surface(PbrMaterial material, SamplerState sampler, float2 
     {
         surface.emission *= _sample(material.emission_texture, sampler, uv).rgb;
     }
+
+    surface.base_normal = float3(0.0, 0.0, 0.0);
+    surface.coat_normal = float3(0.0, 0.0, 0.0);
 
 #if JAFG_WITH_EDITOR
     if (!_should_show(WORLD_FLAG_SHOW_ALBEDO))
@@ -925,7 +1087,7 @@ void _make_alphas(float roughness, float anisotropy, out float alpha, out float 
 }
 
 PbrShadingContext _make_shading_context(PbrMaterial material, SamplerState sampler, PbrSurface surface
-    , float3 world_pos, float3 geometric_normal, float2 uv, float4 tangent, bool translucent
+    , float3 world_pos, float3 geometric_normal, float2 uv, float4 tangent, float curvature, bool translucent
     )
 {
     float3 cam_pos = float3(world_data.cam_pos_x, world_data.cam_pos_y, world_data.cam_pos_z);
@@ -983,6 +1145,15 @@ PbrShadingContext _make_shading_context(PbrMaterial material, SamplerState sampl
             _make_anisotropy_frame(frame, ctx.n_coat, float2(1.0, 0.0), material.geometry_coat_tangent_rotation, ctx.t_coat, ctx.b_coat);
         }
     }
+    // A base below the coat that is oriented otherwise than the geometry. Not anisotropic.
+    if (dot(surface.base_normal, surface.base_normal) > 1e-12)
+    {
+        ctx.n = normalize(surface.base_normal);
+    }
+    if (dot(surface.coat_normal, surface.coat_normal) > 1e-12)
+    {
+        ctx.n_coat = normalize(surface.coat_normal);
+    }
 
     ctx.r = reflect(-ctx.v, ctx.n);
     // Clamp to avoid the division by zero in the visibility term for surfaces seen exactly edge-on.
@@ -1031,9 +1202,9 @@ PbrShadingContext _make_shading_context(PbrMaterial material, SamplerState sampl
     {
         // How far the light travels inside relative to the radius of the curvature of the surface. The curvature is
         // the change of the normal per change of the position, so a sphere of radius R has a curvature of 1 / R.
-        float3 dn = abs(ddx(geometric_normal)) + abs(ddy(geometric_normal));
-        float3 dp = abs(ddx(world_pos)) + abs(ddy(world_pos));
-        float curvature = length(dn) / max(length(dp), 1e-6);
+        // It comes from the vertices, where it was computed from the edges of the mesh. Screen space derivatives
+        // of the interpolated normal are constant per triangle and would show the triangles.
+        curvature = max(curvature, 0.0);
 
         // Forward scattering carries the light deeper before it turns around: The transport mean free path.
         float3 mean_free_path = max(material.subsurface_radius, 0.0) * CM_TO_M * saturate(material.subsurface_radius_scale)
@@ -1621,7 +1792,66 @@ float2 _env_brdf_approx(float roughness, float n_dot_v)
 }
 
 /// Reflected radiance for a uniform environment with the given radiance. Stand-in until we have proper IBL.
-float3 _evaluate_ambient(PbrShadingContext ctx, float3 radiance)
+///
+/// The ambient light that arrives at the layers of a surface: What the reflection probe of the view sees (@see
+/// Jafg::LReflectionProbe), each at least the uniform ambient light of the world. Diffuse layers get the light around
+/// their normal, specular ones the light along their reflection, blurred by their roughness.
+///
+struct PbrAmbientLight
+{
+    float3 diffuse;
+    float3 specular;
+    float3 coat;
+    float3 fuzz;
+};
+
+/// How far a point has faded from the reflection probe into the uniform ambient light, by its distance from the eye.
+float _reflection_fade(float3 world_pos)
+{
+    float3 eye = float3(world_data.cam_pos_x, world_data.cam_pos_y, world_data.cam_pos_z);
+    float range = max(world_data.reflection_fade_end - world_data.reflection_fade_start, 1e-3);
+    return saturate((distance(eye, world_pos) - world_data.reflection_fade_start) / range);
+}
+
+PbrAmbientLight _ambient_light(PbrShadingContext ctx)
+{
+    float3 uniform = world_data.ambient.xyz;
+    PbrAmbientLight light;
+    light.diffuse = uniform;
+    light.specular = uniform;
+    light.coat = uniform;
+    light.fuzz = uniform;
+
+    bool probe = world_data.reflection_texture != INVALID_INDEX && world_data.irradiance_texture != INVALID_INDEX;
+#if JAFG_WITH_EDITOR
+    probe = probe && _should_show(WORLD_FLAG_SHOW_IBL);
+#endif /* JAFG_WITH_EDITOR */
+    float fade = probe ? _reflection_fade(ctx.world_pos) : 1.0;
+    if (fade >= 1.0)
+    {
+        return light;
+    }
+
+    float diffuse_intensity = max(world_data.ibl_diffuse_intensity, 0.0);
+    float specular_intensity = max(world_data.ibl_specular_intensity, 0.0);
+    light.diffuse = max(_sample_irradiance(ctx.n) * diffuse_intensity, uniform);
+    light.specular = max(_sample_reflection(_reflection_direction(ctx.world_pos, ctx.r, ctx.roughness), ctx.roughness) * specular_intensity, uniform);
+    if (ctx.coat_weight > 0.0)
+    {
+        light.coat = max(_sample_reflection(_reflection_direction(ctx.world_pos, ctx.r_coat, ctx.coat_roughness), ctx.coat_roughness) * specular_intensity, uniform);
+    }
+    if (ctx.fuzz_weight > 0.0)
+    {
+        light.fuzz = max(_sample_irradiance(ctx.n_fuzz) * diffuse_intensity, uniform);
+    }
+    light.diffuse = lerp(light.diffuse, uniform, fade);
+    light.specular = lerp(light.specular, uniform, fade);
+    light.coat = lerp(light.coat, uniform, fade);
+    light.fuzz = lerp(light.fuzz, uniform, fade);
+    return light;
+}
+
+float3 _evaluate_ambient(PbrShadingContext ctx, PbrAmbientLight light)
 {
     float2 env = ctx.env_brdf;
     float lobe = env.x + env.y;
@@ -1632,23 +1862,23 @@ float3 _evaluate_ambient(PbrShadingContext ctx, float3 radiance)
         , ctx.thin_film_metal * lobe, ctx.thin_film_weight) * min(ctx.specular_weight, 1.0);
     float3 specular = lerp(ctx.specular_tint * ctx.e_dielectric, metal, ctx.metalness) * ctx.energy_compensation;
 
-    // The energy reflected by the dielectric cannot be diffused anymore. A uniform environment lights thin walls
-    // from both sides, so their subsurface reflects all of its albedo.
+    // The energy reflected by the dielectric cannot be diffused anymore. The environment lights thin walls from both
+    // sides about alike, so their subsurface reflects all of its albedo.
     float3 diffuse = ctx.diffuse_color * (1.0 - ctx.e_dielectric) * (1.0 - ctx.metalness);
 
-    float3 result = diffuse + specular;
+    float3 result = diffuse * light.diffuse + specular * light.specular;
 
     if (ctx.coat_weight > 0.0)
     {
         float3 below = _coat_absorption(ctx, ctx.coat_mu_v, ctx.coat_mu_v) * (1.0 - ctx.e_coat) * ctx.coat_darkening;
-        result = ctx.coat_weight * ctx.e_coat + lerp(float3(1.0, 1.0, 1.0), below, ctx.coat_weight) * result;
+        result = ctx.coat_weight * ctx.e_coat * light.coat + lerp(float3(1.0, 1.0, 1.0), below, ctx.coat_weight) * result;
     }
     if (ctx.fuzz_weight > 0.0)
     {
-        result = ctx.fuzz_weight * ctx.fuzz_color * ctx.e_fuzz + (1.0 - ctx.fuzz_weight * ctx.e_fuzz) * result;
+        result = ctx.fuzz_weight * ctx.fuzz_color * ctx.e_fuzz * light.fuzz + (1.0 - ctx.fuzz_weight * ctx.e_fuzz) * result;
     }
 
-    return result * radiance;
+    return result;
 }
 
 //////////////////////////////////////////////////////////////////////////

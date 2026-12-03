@@ -16,6 +16,7 @@ struct FRInput
     float3 normal: NORMAL;
     float2 uv: TEXCOORD0;
     float4 tangent: TANGENT;
+    float curvature: CURVATURE;
 };
 
 [[shader("vertex")]]
@@ -32,6 +33,7 @@ FRInput vertMain(Jafg::StaticMeshVertex input)
     result.uv = input.uv;
     /* Not normalized: Meshes without tangents have zero ones. Mirroring flips the handedness of the frame. */
     result.tangent = float4(mul(model, input.tangent.xyz), determinant(model) < 0.0 ? -input.tangent.w : input.tangent.w);
+    result.curvature = Jafg::static_mesh_world_curvature(model, input.normal, input.curvature);
 
     return result;
 }
@@ -48,6 +50,7 @@ float4 fragMain(FRInput input, bool front_facing: SV_IsFrontFace): SV_TARGET
     geometry.tangent = input.tangent;
     geometry.frag_coord = input.pos;
     geometry.front_facing = front_facing;
+    geometry.curvature = input.curvature;
 
     Jafg::PbrResult result = Jafg::evaluate_pbr(material, geometry, false);
     /* After everything that needs derivatives. */

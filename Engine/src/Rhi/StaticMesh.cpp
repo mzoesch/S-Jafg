@@ -374,6 +374,19 @@ Jafg::LStaticMesh::EResult Jafg::LStaticMesh::LoadToHost(bool bLoadConvex, LPull
 
     this->HostMeshes = std::move(Meshes);
     check(this->IsOnHost())
+
+    /* All primitives of all meshes share the space of this mesh. */
+    {
+        TArray<LCurvaturePrimitive> CurvaturePrimitives;
+        for (auto& Mesh: this->HostMeshes)
+        {
+            for (auto& Primitive: Mesh.Primitives)
+            {
+                CurvaturePrimitives.push_back({.Vertices = Primitive.Vertices, .Indices = Primitive.Indices});
+            }
+        }
+        ComputeVertexCurvature(CurvaturePrimitives);
+    }
     if constexpr (LogRhi.CompilesFor<ELogVerbosity::Trace>)
     {
         std::stringstream SS;

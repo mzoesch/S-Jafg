@@ -66,10 +66,13 @@ TRIVIAL_TEST_CASE("pbr", PbrParameterDevice)
     Parameters.GeometryCoatTangentRotation = 45.0f;
     Parameters.UVOffset = {0.5f, -0.5f};
     Parameters.Flags = EPbrMaterialBits::AlphaMask | EPbrMaterialBits::DirectXNormals;
+    Parameters.ShaderParameters[0] = 0.25f;
+    Parameters.ShaderParameters[LPbrMaterialParameters::ShaderParameterCount - 1] = -3.0f;
 
     SSBO::BindlessPbrMaterial Data{};
     Parameters.ToDevice(Data);
     TEST_EQUAL(Data.GeometryThinWalled, 1u)
+    TEST_EQUAL(Data.ShaderParameters[0], 0.25f)
     TEST_TRUE(LPbrMaterialParameters::FromDevice(Data) == Parameters)
 }
 

@@ -166,6 +166,11 @@ struct LActorRenderInfo: LRenderInfo
     //# for draws with a preferred material (e.g., shadows), which draw everything the same way.
     //#
     bool bDeferTranslucent{};
+    //#
+    //# Whether editor and debug overlays are drawn (billboards, debug shapes, gizmos). Not for captures of the world
+    //# (e.g., a reflection probe): Overlays are not part of it, and they write resources of their own while drawn.
+    //#
+    bool bOverlays{ true };
     //# Drawn after everything opaque (and the skybox), from the farthest to the closest. @see LTranslucentDraw
     mutable TArray<LTranslucentDraw> TranslucentDraws;
 

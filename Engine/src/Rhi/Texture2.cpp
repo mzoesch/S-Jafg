@@ -3,6 +3,7 @@
 #include "Rhi/Texture2.h"
 #include "Engine/Engine.h"
 #include "Framework/TextureSubsystem.h"
+#include "Rhi/MipMaps.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 // #define STBI_NO_JPEG
@@ -205,19 +206,18 @@ void Jafg::LTexture2::LoadToDevice()
         this->Meta.MipLevels = static_cast<u32>(std::floor(std::log2(std::max(this->GetWidth(), this->GetHeight())))) + 1;
     }
 
-    // TODO: This should be more like. GetPreferredMaxMsaaSamples (based of user preferences).
-    this->Meta.Samples = Frontend.Vk_GetMaxMsaaSampleCount();
+    this->Meta.Samples = Frontend.Vk_GetMsaaSampleCount();
     if (this->DeviceCreateInfo.Samples.has_value())
     {
         if (auto PreferredSampleCount{rhi::vk_get_max_msaa_sample(this->DeviceCreateInfo.Samples.value())};
-            PreferredSampleCount > Frontend.Vk_GetMaxMsaaSampleCount())
+            PreferredSampleCount > Frontend.Vk_GetMsaaSampleCount())
         {
             LOG_WARNING(LogRhi
                 , "Requested MSAA samples [{}] for texture2 [{}] exceeds device capabilities. Clamping to maximum supported samples [{}]."
                 , vk::to_string(*this->DeviceCreateInfo.Samples)
-                , this->Path, vk::to_string(Frontend.Vk_GetMaxMsaaSampleCount())
+                , this->Path, vk::to_string(Frontend.Vk_GetMsaaSampleCount())
                 )
-            this->Meta.Samples = Frontend.Vk_GetMaxMsaaSampleCount();
+            this->Meta.Samples = Frontend.Vk_GetMsaaSampleCount();
         }
         else
         {
@@ -239,8 +239,18 @@ void Jafg::LTexture2::LoadToDevice()
         }
     )
 
+    TArray<std::byte> Mips;
+    if (this->DeviceCreateInfo.MaskCutoff && this->GetMipLevels() > 1)
+    {
+        check(this->GetFormat() == vk::Format::eR8G8B8A8Unorm)
+        Mips = BuildMaskedMipChain(
+              std::span{this->MipMap0.data(), static_cast<std::size_t>(this->GetWidth()) * this->GetHeight() * this->GetBytesPerPixel()}
+            , this->GetWidth(), this->GetHeight(), this->GetMipLevels(), *this->DeviceCreateInfo.MaskCutoff
+            );
+    }
+
     this->Handle = Frontend.Vk_StageLinearImage({
-        .Data = this->MipMap0.data(),
+        .Data = Mips.empty() ? this->MipMap0.data() : Mips.data(),
         .Info = {
             .flags = {},
             .imageType = vk::ImageType::e2D,
@@ -253,7 +263,8 @@ void Jafg::LTexture2::LoadToDevice()
             .usage = vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
             .sharingMode = vk::SharingMode::eExclusive,
             .initialLayout = vk::ImageLayout::eUndefined,
-            }
+            },
+        .bAllMips = !Mips.empty(),
         });
 
     this->View = rhi::vk_build(Frontend.Vk_GetDevice(), vk::ImageViewCreateInfo{

@@ -18,6 +18,8 @@ if(_guard)
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/Rhi/Animation.cpp"
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/Rhi/Skeleton.cpp"
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/Rhi/UniquePositions.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/Rhi/MeshCurvature.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/Rhi/MipMaps.cpp"
                 PROPERTIES
                     COMPILE_OPTIONS "-O2" # 03 hinders readability and its performance is comparable to -O2.
                     SKIP_PRECOMPILE_HEADERS ON

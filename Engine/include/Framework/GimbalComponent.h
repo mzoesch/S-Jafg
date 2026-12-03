@@ -20,7 +20,7 @@ namespace Jafg
 //#     the view). Panning right moves what is looked at to the left.
 //#   - Zoom: The distance of all children to the pivot is scaled (by the scale of this component).
 //#
-//# The placement of the pivot is the local translation of this component when it is attached.
+//# The placement of the pivot is the local translation of this component when it is attached (@see #SetPivot).
 //#
 DECLARE_JAFG_CLASS()
 class ENGINE_API AGimbalComponent : public ASceneComponent
@@ -62,6 +62,14 @@ public:
     void MultiplyZoom(f32 Factor) noexcept;
     //# Go back to the center: No rotation, no pan, a zoom of one. Smoothly with #RecenterSpeed, unless #bInstant.
     void Recenter(bool bInstant = false) noexcept;
+
+    //# Where the pivot is placed. Relative to the parent.
+    NODISCARD FORCEINLINE constexpr LWorldVec3 const& GetPivot() const noexcept { return this->Pivot; }
+    //#
+    //# Places the pivot elsewhere, relative to the parent (e.g., to orbit around another part of what is looked at).
+    //# Keeps the rotation, the pan and the zoom.
+    //#
+    void SetPivot(LWorldVec3 const& InPivot) noexcept;
 
     //# The first gimbal above #Comp in its actor, or #Comp itself. Null if there is none.
     NODISCARD static AGimbalComponent* FindAbove(ASceneComponent& Comp) noexcept;

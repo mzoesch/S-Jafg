@@ -271,6 +271,39 @@ void Jafg::JUserPreferences::BeginLife()
 
                 return Result;
             },)
+        MAKE_LIST(MsaaSamples,
+            .Identifier = "Msaa",
+            .DisplayName = "Anti-Aliasing (MSAA)",
+            .Tooltip = "How many samples per pixel smooth the edges of what is drawn. More look smoother and cost more of the GPU.",
+            .bRequiresRestart = true,
+            .Items = [this] -> TArray<LPreferenceValue_List::value_type> {
+                vk::SampleCountFlags const Supported{this->GetFrontend().Vk_GetMsaaSampleLimits()};
+                TArray<LPreferenceValue_List::value_type> Result;
+                Result.emplace_back(serde::to_string(0u), "Max");
+                Result.emplace_back(serde::to_string(1u), "Off");
+                for (u32 const Samples: {2u, 4u, 8u, 16u})
+                {
+                    Result.emplace_back(serde::to_string(Samples), algo::sprintf("{}x", Samples)
+                        , !!(Supported & vk::SampleCountFlags{static_cast<vk::SampleCountFlags::MaskType>(Samples)}));
+                }
+                return Result;
+            },)
+        MAKE_BOOLEAN(Reflections,
+            .Identifier = "Reflections",
+            .DisplayName = "Reflections",
+            .Tooltip = "Surfaces reflect what is around the view. Costs a little of the CPU and the GPU every frame.",
+            )
+        MAKE_LIST(ReflectionResolution,
+            .Identifier = "ReflectionResolution",
+            .DisplayName = "Reflection Resolution",
+            .Tooltip = "How sharp the reflections are. Higher costs more of the GPU.",
+            .Items = [] -> TArray<LPreferenceValue_List::value_type> {
+                TArray<LPreferenceValue_List::value_type> Result;
+                Result.emplace_back(serde::to_string(64u), "Low (64)");
+                Result.emplace_back(serde::to_string(128u), "Medium (128)");
+                Result.emplace_back(serde::to_string(256u), "High (256)");
+                return Result;
+            },)
         MAKE_SCALAR_MINMAX(MaxTps,
             .Identifier = "TpsLimit",
             .DisplayName = "Tps Limit",

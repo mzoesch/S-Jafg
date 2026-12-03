@@ -106,6 +106,7 @@ struct LRenderTarget
 
     NODISCARD FORCEINLINE constexpr bool HasAmbientOcclusion() const noexcept { return !!*this->SceneDepthTarget.Image; }
     NODISCARD FORCEINLINE constexpr auto const& GetSceneDepthImageView() const noexcept { return this->SceneDepthTarget.ImageView; }
+    NODISCARD FORCEINLINE constexpr auto const& GetSceneDepthImage() const noexcept { return this->SceneDepthTarget.Image; }
     NODISCARD FORCEINLINE constexpr auto const& GetAmbientOcclusionImageView() const noexcept { return this->AmbientOcclusionTarget.ImageView; }
     NODISCARD FORCEINLINE constexpr auto const& GetAmbientOcclusionBlurImageView() const noexcept { return this->AmbientOcclusionBlurTarget.ImageView; }
 
@@ -163,6 +164,8 @@ protected:
 
 private:
 
+    //# Without samples (nothing to resolve): Copies the image that was rendered into to the resolved one.
+    void CopyToResolved(LRenderInfo const& Info) const;
     void RenderAuxiliary(LRenderInfo const& Info, Target const& Color, Target const* Depth, vk::ClearValue const& Clear
         , TFunction2<void(LRenderInfo const& Info)> What) const;
 

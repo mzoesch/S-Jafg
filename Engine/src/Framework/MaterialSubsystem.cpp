@@ -378,9 +378,26 @@ static void from_json(BasicJsonType const& j, LPbrMaterialTemplate& Material)
     {
         j.at("flags").get_to(Material.Flags);
     }
+    if (j.contains(LPbrMaterialParameters::ShaderParameterInfo.Key))
+    {
+        auto const& Values{j.at(LPbrMaterialParameters::ShaderParameterInfo.Key)};
+        if (!Values.is_array() || Values.size() > LPbrMaterialParameters::ShaderParameterCount)
+        {
+            LOG_WARNING(LogMaterialSubsystem, "[{}]: Expected an array of up to {} numbers. Ignoring it."
+                , LPbrMaterialParameters::ShaderParameterInfo.Key, LPbrMaterialParameters::ShaderParameterCount)
+        }
+        else
+        {
+            for (auto Idx{0uz}; Idx < Values.size(); ++Idx)
+            {
+                Values.at(Idx).get_to(Material.ShaderParameters[Idx]);
+            }
+        }
+    }
 
     /* Every parameter by its key. Values outside of the range of a parameter are clamped into it. */
-    TArray<LStringView> Known{"material", "textures", "sampler", "flags", /* Metadata. */ "author", "tags", "description",};
+    TArray<LStringView> Known{"material", "textures", "sampler", "flags", LPbrMaterialParameters::ShaderParameterInfo.Key,
+        /* Metadata. */ "author", "tags", "description",};
     LPbrMaterialParameters::ForEachParameter(Material, [&j, &Known]<typename T>(TPbrParameter<T> const& Info, T& Field)
     {
         Known.push_back(Info.Key);
@@ -654,7 +671,11 @@ bool Jafg::LPbrMaterialTemplate::IsEmptyAtTexture(ETextureType Type) const noexc
 
 void Jafg::LPbrMaterialInstance::FreeFromBindlessArray(JMaterialSubsystem* CachedSubsystem)
 {
-    check(this->IsBindless())
+    /* Unique instances are released by the subsystem before they die (see JMaterialSubsystem::UpdateMaterialsFor). */
+    if (!this->IsBindless())
+    {
+        return;
+    }
 
     if (!CachedSubsystem)
     {
@@ -903,6 +924,15 @@ Jafg::LMaterialRef Jafg::JMaterialSubsystem::GetMaterial(LPluginInfo Namespace, 
         {
             return LRenderTarget::AmbientOcclusionFormat;
         }
+        /* The maps of the reflection probe have the format of the scene. @see LReflectionProbe */
+        if (Identifier == "Shaders/Jafg.ReflectionProbe.Octahedral" || Identifier == "Shaders/Jafg.ReflectionProbe.Filter")
+        {
+            return Frontend.Vk_GetSurfaceFormat().format;
+        }
+        if (Identifier == "Shaders/Jafg.ReflectionProbe.Distance")
+        {
+            return vk::Format::eR16Sfloat;
+        }
         return {};
     }};
     //# Depth only pipelines render without any color attachment. E.g. into the shadow atlas.
@@ -919,7 +949,7 @@ Jafg::LMaterialRef Jafg::JMaterialSubsystem::GetMaterial(LPluginInfo Namespace, 
     else
     {
         Factory.pipeline_multisample_state = vk::PipelineMultisampleStateCreateInfo{
-            .rasterizationSamples = Frontend.Vk_GetMaxMsaaSampleCount(), // TODO: user prefs.
+            .rasterizationSamples = Frontend.Vk_GetMsaaSampleCount(), // TODO: user prefs.
             .sampleShadingEnable = vk::False, /* TODO whats this?? */ // TODO: make part of material template.
             };
     }
@@ -1390,7 +1420,12 @@ Jafg::LPbrMaterialInstanceRef Jafg::JMaterialSubsystem::GetPbrInstance(LPluginIn
                 if (LString Texture{this->ResolvePbrTemplateTexture(Namespace, *Pbr, Type)}; !Texture.empty())
                 {
                     RequestedTypes.push_back(Type);
-                    Requests.push_back(MakePbrTextureRequest(Namespace, std::move(Texture), Type));
+                    auto& Request{Requests.emplace_back(MakePbrTextureRequest(Namespace, std::move(Texture), Type))};
+                    if (Type == LPbrMaterialTemplate::ETextureType::Shader0 && Pbr->AlphaCutoff > 0.0f
+                        && (Pbr->Flags & EPbrMaterialBits::AlphaFromShader0) && (Pbr->Flags & EPbrMaterialBits::AlphaMask))
+                    {
+                        Request.DeviceCreateInfo.MaskCutoff = Pbr->AlphaCutoff;
+                    }
                 }
             }
             check(this->TextureSubsystem)
@@ -1407,6 +1442,26 @@ Jafg::LPbrMaterialInstanceRef Jafg::JMaterialSubsystem::GetPbrInstance(LPluginIn
         }
     }
     LOG_FATAL(LogMaterialSubsystem, "[{}/{}]: No such PBR material.", *Namespace, Name)
+}
+
+Jafg::LPbrMaterialInstanceRef Jafg::JMaterialSubsystem::CreateUniquePbrInstance(LPluginInfo Namespace, LStringView Name)
+{
+    LPbrMaterialInstanceRef const Shared{this->GetPbrInstance(Namespace, Name)};
+    check(Shared)
+
+    auto Result{std::make_shared<LPbrMaterialInstance>(Shared->Instance, Shared->Template)};
+    Result->DoubleSided = Shared->DoubleSided;
+    Result->Translucent = Shared->Translucent;
+    Result->TranslucentBackFaces = Shared->TranslucentBackFaces;
+    /* With the bindless indices of the textures, which stay alive as long as both own them. */
+    Result->Data = Shared->Data;
+    Result->LoadedTextures = Shared->LoadedTextures;
+
+    this->AddInstanceToGlobalBindlessArray(Result.get());
+    this->UniquePbrInstances.push_back(Result);
+    LOG_VERBOSE(LogMaterialSubsystem, "[{}/{}]: Created a unique instance at slot [{}]. [{}] unique instances are alive."
+        , *Namespace, Name, Result->GetBindlessIndex(), this->UniquePbrInstances.size())
+    return Result;
 }
 
 Jafg::LPluginInfo Jafg::JMaterialSubsystem::FindPbrTemplateNamespace(LPbrMaterialTemplate const& Template) const noexcept
@@ -1530,7 +1585,13 @@ std::optional<rhi::resource_index_t> Jafg::JMaterialSubsystem::_Vk_AddInstanceTo
 
 void Jafg::JMaterialSubsystem::RemoveInstanceFromGlobalBindlessArray(LPbrMaterialInstance* Instance)
 {
-    checkNoEntry()
+    check(Instance && Instance->IsBindless())
+    /*
+     * Frames in flight still read the data of the slot from their own buffers. Another instance that takes the slot
+     * writes it into the buffer of a frame only when that frame is recorded again.
+     */
+    this->FreeBindlessPbrMaterialArraySlots.free(Instance->GetBindlessIndex());
+    Instance->Index = rhi::invalid_resource_index;
 }
 
 void Jafg::JMaterialSubsystem::UpdateMaterialsFor(std::size_t Sync)
@@ -1540,7 +1601,20 @@ void Jafg::JMaterialSubsystem::UpdateMaterialsFor(std::size_t Sync)
 
     u8 const Bit{static_cast<u8>(1uz << Sync)};
 
-    for (auto& Instance: this->PbrInstances)
+    /* Unique instances that nobody else holds any more. Nothing can draw with them from now on. */
+    std::erase_if(this->UniquePbrInstances, [this](LPbrMaterialInstanceRef const& Instance)
+    {
+        if (Instance.use_count() > 1)
+        {
+            return false;
+        }
+        LOG_VERBOSE(LogMaterialSubsystem, "[{}]: Releasing the unique instance at slot [{}]."
+            , Instance->Template.Identifier, Instance->GetBindlessIndex())
+        this->RemoveInstanceFromGlobalBindlessArray(Instance.get());
+        return true;
+    });
+
+    auto const Upload{[&Buffer, Bit](LPbrMaterialInstanceRef const& Instance)
     {
         if (Instance->Dirty & Bit)
         {
@@ -1548,6 +1622,14 @@ void Jafg::JMaterialSubsystem::UpdateMaterialsFor(std::size_t Sync)
             Instance->Data.upload_at(Buffer, Instance->GetBindlessIndex());
             Instance->Dirty &= static_cast<u8>(~Bit);
         }
+    }};
+    for (auto& Instance: this->PbrInstances)
+    {
+        Upload(Instance);
+    }
+    for (auto& Instance: this->UniquePbrInstances)
+    {
+        Upload(Instance);
     }
 }
 
@@ -1659,6 +1741,10 @@ void Jafg::JMaterialSubsystem::RetrieveMaterialsFrom(LPluginInfo Namespace)
                     case LPbrMaterialTemplate::ETextureType::ThinFilm:   return "ThinFilm";
                     case LPbrMaterialTemplate::ETextureType::Subsurface: return "Subsurface";
                     case LPbrMaterialTemplate::ETextureType::CoatNormal: return "CoatNormal";
+                    case LPbrMaterialTemplate::ETextureType::Shader0:    return "Shader0";
+                    case LPbrMaterialTemplate::ETextureType::Shader1:    return "Shader1";
+                    case LPbrMaterialTemplate::ETextureType::Shader2:    return "Shader2";
+                    case LPbrMaterialTemplate::ETextureType::Shader3:    return "Shader3";
                     }
                     std::unreachable();
                 }};

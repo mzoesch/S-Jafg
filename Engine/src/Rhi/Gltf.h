@@ -33,7 +33,7 @@
 
 //#
 //# Engine private. Reading of glTF files (.gltf and .glb): Geometry, the node hierarchy, skins and animations.
-//# Materials, textures, cameras, lights and morph targets are ignored.
+//# Materials (but their names), textures, cameras, lights and morph targets are ignored.
 //#
 namespace Jafg::Gltf
 {

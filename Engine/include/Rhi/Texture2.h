@@ -28,6 +28,12 @@ struct LTexture2 final
         std::optional<u32> DesiredMipLevels;
         //# The allowed sample numbers. The highest available will be used unless greater than the max sample count of the device.
         std::optional<vk::SampleCountFlags> Samples;
+        //#
+        //# Set if the alpha is a coverage that is masked at this value, e.g., hair cards. The mips are then built so
+        //# that they keep the coverage and do not pick up the color behind it. @see #BuildMaskedMipChain
+        //# Requires a linear R8G8B8A8 format.
+        //#
+        std::optional<f32> MaskCutoff;
     };
 
     enum struct EResult

@@ -19,6 +19,12 @@ namespace Jafg
     static const uint WORLD_FLAG_SHOW_EMISSIVE           = 0x1 << 10;
     static const uint WORLD_FLAG_SHOW_SSAO               = 0x1 << 11;
     static const uint WORLD_FLAG_SHOW_SHADOWS            = 0x1 << 12;
+    /// Not set by default. @see Hair.slang
+    static const uint WORLD_FLAG_DEBUG_HAIR_OCCLUSION    = 0x1 << 13;
+    static const uint WORLD_FLAG_DEBUG_HAIR_RANDOM       = 0x1 << 14;
+    static const uint WORLD_FLAG_DEBUG_HAIR_INTERCEPT    = 0x1 << 15;
+    /// Not set by default. Surfaces show only what the reflection probe reflects at their roughness.
+    static const uint WORLD_FLAG_DEBUG_REFLECTIONS       = 0x1 << 16;
 #endif /* JAFG_WITH_EDITOR */
 
 [[CxxName("Jafg::UBO::WorldData")]]
@@ -64,8 +70,21 @@ struct WorldData
     /// the thickness of their volume, or INVALID_INDEX. Zero where there is no back face.
     ///
     uint scene_thickness_texture;
-    uint _pad3;
-    uint _pad4;
+    /// Bindless indices of the octahedral maps of the reflection probe of this view, or INVALID_INDEX: The specular one
+    /// (a mip per perceptual roughness, from 0 to 1) and the irradiance one. @see Jafg::LReflectionProbe
+    uint reflection_texture;
+    uint irradiance_texture;
+
+    /// From how far (m) from the eye the reflection probe fades into the uniform ambient light, and from how far on only
+    /// that is left. @see Jafg::LWorld::GetReflectionFadeStart
+    float reflection_fade_start;
+    float reflection_fade_end;
+    /// Bindless index of how far the reflection probe sees in each direction (m), or INVALID_INDEX.
+    uint reflection_distance_texture;
+    float _pad5;
+    /// Where the maps of the reflection probe were made from.
+    float3 reflection_center;
+    float _pad6;
 };
 
 } /* ~Namespace Jafg */

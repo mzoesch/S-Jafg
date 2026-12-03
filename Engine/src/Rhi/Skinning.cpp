@@ -118,12 +118,18 @@ void Jafg::SkinVertices(
         f32 Nx{(ax * nx + bx * ny + cx * nz) * Sign};
         f32 Ny{(ay * nx + by * ny + cy * nz) * Sign};
         f32 Nz{(az * nx + bz * ny + cz * nz) * Sign};
+        /*
+         * The length of the normal through the cofactor matrix is how much the blended transform scales the areas in
+         * the tangent plane. The surface bends less by the square root of that (1 / s for a uniform scale s).
+         */
+        f32 Curvature{V.Curvature};
         if (f32 const Length2{Nx * Nx + Ny * Ny + Nz * Nz}; Length2 > 1.0e-24f)
         {
             f32 const Inverse{1.0f / std::sqrt(Length2)};
             Nx *= Inverse;
             Ny *= Inverse;
             Nz *= Inverse;
+            Curvature *= std::sqrt(Inverse);
         }
         else
         {
@@ -163,6 +169,7 @@ void Jafg::SkinVertices(
         Result.Normal = LVec3F{Nx, Ny, Nz};
         Result.TexCoord = V.TexCoord;
         Result.Tangent = LVec4F{Tx, Ty, Tz, V.Tangent.w};
+        Result.Curvature = Curvature;
         Out[Idx] = Result;
     }
 }

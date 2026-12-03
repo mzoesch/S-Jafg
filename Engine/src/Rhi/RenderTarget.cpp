@@ -46,7 +46,7 @@ void Jafg::LRenderTarget::Initialize(CreateInfo const& Info)
     this->ThicknessDepthBufferTarget = {};
     this->ResolvedTarget.reset();
 
-    auto Samples{rhi::vk_clamp_msaa_samples(Info.SampleCount, Frontend.Vk_GetMaxMsaaSampleCount())};
+    auto Samples{rhi::vk_clamp_msaa_samples(Info.SampleCount, Frontend.Vk_GetMsaaSampleCount())};
     this->Samples = Samples;
 
     if (Info.bDepthTest)
@@ -194,7 +194,8 @@ void Jafg::LRenderTarget::Initialize(CreateInfo const& Info)
         }};
 
         constexpr vk::ImageUsageFlags SampledColor{vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled};
-        this->SceneDepthTarget = MakeTarget(SceneDepthFormat, SampledColor, vk::ImageAspectFlagBits::eColor);
+        /* Copied by reflection probes. @see LReflectionProbe */
+        this->SceneDepthTarget = MakeTarget(SceneDepthFormat, SampledColor | vk::ImageUsageFlagBits::eTransferSrc, vk::ImageAspectFlagBits::eColor);
         this->SceneDepthBufferTarget = MakeTarget(Frontend.Vk_GetPreferredDepthFormat()
             , vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::ImageAspectFlagBits::eDepth);
         this->AmbientOcclusionTarget = MakeTarget(AmbientOcclusionFormat, SampledColor, vk::ImageAspectFlagBits::eColor);
@@ -315,8 +316,11 @@ void Jafg::LRenderTarget::CopySceneColor(LRenderInfo const& Info) const
         .subresourceRange = Range(0, this->SceneColorMipLevels),
         });
 
-    /* What has been rendered so far, single sampled. The resolve happened when the rendering ended. */
-    bool const bFromResolved{this->IsResolvingMsaa()};
+    /*
+     * What has been rendered so far, single sampled. The resolve happened when the rendering ended. Without samples,
+     * nothing is resolved (@see #Render), and the image is single sampled already.
+     */
+    bool const bFromResolved{this->IsResolvingMsaa() && this->Samples != vk::SampleCountFlagBits::e1};
     vk::Image const Source{bFromResolved ? *this->ResolvedTarget->Image : *this->MsaaTarget.Image};
     /* Both are attachments of the rendering, the resolved one as its resolve attachment. */
     constexpr vk::ImageLayout SourceLayout{vk::ImageLayout::eColorAttachmentOptimal};
@@ -760,6 +764,58 @@ void Jafg::LRenderTarget::RenderSelected(LRenderInfo const& Info, TFunction2<voi
     return;
 }
 
+void Jafg::LRenderTarget::CopyToResolved(LRenderInfo const& Info) const
+{
+    check(this->IsResolvingMsaa() && this->Samples == vk::SampleCountFlagBits::e1)
+    constexpr vk::ImageSubresourceRange Range{
+        .aspectMask = vk::ImageAspectFlagBits::eColor, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1,
+        };
+    constexpr vk::ImageSubresourceLayers Layers{.aspectMask = vk::ImageAspectFlagBits::eColor, .mipLevel = 0, .baseArrayLayer = 0, .layerCount = 1};
+
+    Info.TransitionImageLayout({
+        .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+        .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eTransfer,
+        .dstAccessMask = vk::AccessFlagBits2::eTransferRead,
+        .oldLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .newLayout = vk::ImageLayout::eTransferSrcOptimal,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = *this->MsaaTarget.Image,
+        .subresourceRange = Range,
+        });
+    /* Its previous content is never needed. */
+    Info.TransitionImageLayout({
+        .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+        .srcAccessMask = {},
+        .dstStageMask = vk::PipelineStageFlagBits2::eTransfer,
+        .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
+        .oldLayout = vk::ImageLayout::eUndefined,
+        .newLayout = vk::ImageLayout::eTransferDstOptimal,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = *this->ResolvedTarget->Image,
+        .subresourceRange = Range,
+        });
+    Info.CommandBuffer.copyImage(*this->MsaaTarget.Image, vk::ImageLayout::eTransferSrcOptimal
+        , *this->ResolvedTarget->Image, vk::ImageLayout::eTransferDstOptimal
+        , vk::ImageCopy{.srcSubresource = Layers, .srcOffset = {}, .dstSubresource = Layers, .dstOffset = {}
+            , .extent = vk::Extent3D{this->Extent.width, this->Extent.height, 1}});
+    /* As a resolve leaves it. Whoever samples it transitions it. */
+    Info.TransitionImageLayout({
+        .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
+        .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput | vk::PipelineStageFlagBits2::eFragmentShader,
+        .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite | vk::AccessFlagBits2::eShaderRead,
+        .oldLayout = vk::ImageLayout::eTransferDstOptimal,
+        .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = *this->ResolvedTarget->Image,
+        .subresourceRange = Range,
+        });
+}
+
 void Jafg::LRenderTarget::Render(LRenderInfo const& Info, TFunction2<void(LRenderInfo const& Info)> What) const
 {
     check(!!What)
@@ -855,12 +911,14 @@ void Jafg::LRenderTarget::Render(LRenderInfo const& Info, TFunction2<void(LRende
             });
     }
 
+    /* Single sampled images cannot be resolved. They are copied to the resolved image when the rendering ended. */
+    bool const bResolve{this->IsResolvingMsaa() && this->Samples != vk::SampleCountFlagBits::e1};
     vk::RenderingAttachmentInfo ColorAttachmentInfo{
         .imageView = this->MsaaTarget.ImageView,
         .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-        .resolveMode = this->ResolveFlags,
-        .resolveImageView = this->IsResolvingMsaa() ? *this->ResolvedTarget->ImageView : nullptr,
-        .resolveImageLayout = this->IsResolvingMsaa() ? vk::ImageLayout::eColorAttachmentOptimal : vk::ImageLayout::eUndefined,
+        .resolveMode = bResolve ? this->ResolveFlags : vk::ResolveModeFlagBits::eNone,
+        .resolveImageView = bResolve ? *this->ResolvedTarget->ImageView : nullptr,
+        .resolveImageLayout = bResolve ? vk::ImageLayout::eColorAttachmentOptimal : vk::ImageLayout::eUndefined,
         .loadOp = vk::AttachmentLoadOp::eClear,
         .storeOp = vk::AttachmentStoreOp::eStore,
         .clearValue = ClearColor,
@@ -898,12 +956,19 @@ void Jafg::LRenderTarget::Render(LRenderInfo const& Info, TFunction2<void(LRende
 
     RenderInfo.CommandBuffer.endRendering();
 
+    vk::ImageLayout FinalSourceLayout{vk::ImageLayout::eColorAttachmentOptimal};
+    if (this->IsResolvingMsaa() && !bResolve)
+    {
+        this->CopyToResolved(RenderInfo);
+        FinalSourceLayout = vk::ImageLayout::eTransferSrcOptimal;
+    }
+
     RenderInfo.TransitionImageLayout({
-        .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+        .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput | vk::PipelineStageFlagBits2::eTransfer,
         .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
         .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
         .dstAccessMask = vk::AccessFlagBits2::eShaderRead,
-        .oldLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .oldLayout = FinalSourceLayout,
         .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
         .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
         .dstQueueFamilyIndex = vk::QueueFamilyIgnored,

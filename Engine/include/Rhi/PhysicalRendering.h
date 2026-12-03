@@ -36,9 +36,12 @@ enum struct EPbrMaterialBits: u32 /* Stable across shader barrier. */
     //# Blend by the coverage (geometry_opacity times the alpha of the base color texture), even if geometry_opacity
     //# is one. Without it, the alpha of the base color texture is ignored (unless masked).
     AlphaBlend = 0x1 << 3,
+    //# The coverage comes from the alpha of the first shader texture ("shader_0") instead of the base color texture, e.g.,
+    //# for hair cards without any base color texture. In every pass, also in the shadows. Only if masked or blended.
+    AlphaFromShader0 = 0x1 << 4,
 };
 SERDE_ENUM_STRUCT_FLAGS(EPbrMaterialBits, EPbrMaterialFlags)
-SERDE_JSON_ENUM(EPbrMaterialBits, Identity, AlphaMask, DoubleSided, DirectXNormals, AlphaBlend)
+SERDE_JSON_ENUM(EPbrMaterialBits, Identity, AlphaMask, DoubleSided, DirectXNormals, AlphaBlend, AlphaFromShader0)
 
 //# Everything above this is not a finite value (e.g., the upper bound of an index of refraction).
 inline constexpr f32 PbrUnbounded{ std::numeric_limits<f32>::infinity() };
@@ -529,6 +532,20 @@ struct LPbrMaterialParameters
         };
     LVec2F UVOffset{ UVOffsetInfo.Default };
 
+    //#
+    //# Values for the shader of the underlying material (@see #LPbrMaterialTemplate::Material) that OpenPBR does not
+    //# have, e.g., the age of the skin of Materials/Skin. That shader documents what each one means. Materials/Pbr does
+    //# not use them. Key: "shader_parameters", an array of up to #ShaderParameterCount numbers (the rest stays zero).
+    //#
+    static constexpr std::size_t ShaderParameterCount{ 40 };
+    static constexpr TPbrParameter<f32> ShaderParameterInfo{
+        .Key = "shader_parameters", .Default = 0.0f, .Min = -PbrUnbounded, .Max = PbrUnbounded, .NormMin = 0.0f, .NormMax = 1.0f,
+        .Description = "A value for the shader of the underlying material, which documents what it means. "
+                       "Materials/Pbr does not use it.",
+        .bOpenPbr = false,
+        };
+    std::array<f32, ShaderParameterCount> ShaderParameters{};
+
     //# The sampler of all textures. Key: "sampler".
     UBO::Bindless::Sampler Sampler{ UBO::Bindless::Sampler::LinearRepeat };
 
@@ -635,11 +652,19 @@ struct LPbrMaterialTemplate final : LPbrMaterialParameters
         ThinFilm,
         Subsurface,
         CoatNormal,
+        //# Data for the shader of the underlying material (@see #TextureBindings::Shader).
+        Shader0,
+        Shader1,
+        Shader2,
+        Shader3,
     };
     static constexpr std::array TextureTypes{
         ETextureType::BaseColor, ETextureType::Normal, ETextureType::Arm, ETextureType::Emission,
         ETextureType::Specular, ETextureType::Anisotropy, ETextureType::ThinFilm, ETextureType::Subsurface,
-        ETextureType::CoatNormal,
+        ETextureType::CoatNormal, ETextureType::Shader0, ETextureType::Shader1, ETextureType::Shader2, ETextureType::Shader3,
+        };
+    static constexpr std::array ShaderTextureTypes{
+        ETextureType::Shader0, ETextureType::Shader1, ETextureType::Shader2, ETextureType::Shader3,
         };
     //# Whether the color channels of the texture are stored in sRGB (else they are linear data). Alpha is always linear.
     NODISCARD static constexpr bool IsSrgbTexture(ETextureType Type) noexcept
@@ -678,6 +703,11 @@ struct LPbrMaterialTemplate final : LPbrMaterialParameters
         LPath Subsurface;
         //# geometry_coat_normal in tangent space. Same standard as #Normal.
         LPath CoatNormal;
+        //#
+        //# Linear data for the shader of the underlying material (@see #Material), e.g., the maps of Materials/Skin.
+        //# That shader documents what each one holds. Materials/Pbr does not use them. Keys: "shader_0" to "shader_3".
+        //#
+        std::array<LPath, std::size(ShaderTextureTypes)> Shader;
 
         NODISCARD constexpr LPath& Get(ETextureType Type) noexcept
         {
@@ -692,6 +722,10 @@ struct LPbrMaterialTemplate final : LPbrMaterialParameters
             case ETextureType::ThinFilm:   return this->ThinFilm;
             case ETextureType::Subsurface: return this->Subsurface;
             case ETextureType::CoatNormal: return this->CoatNormal;
+            case ETextureType::Shader0:    return this->Shader[0];
+            case ETextureType::Shader1:    return this->Shader[1];
+            case ETextureType::Shader2:    return this->Shader[2];
+            case ETextureType::Shader3:    return this->Shader[3];
             }
             std::unreachable();
         }
@@ -737,6 +771,10 @@ SERDE_JSON_TYPE_ONLY_DESERIALIZE_BODY(LPbrMaterialTemplate::TextureBindings)
     serde::parse_optional(j, "thin_film", field.ThinFilm);
     serde::parse_optional(j, "subsurface", field.Subsurface);
     serde::parse_optional(j, "coat_normal", field.CoatNormal);
+    serde::parse_optional(j, "shader_0", field.Shader[0]);
+    serde::parse_optional(j, "shader_1", field.Shader[1]);
+    serde::parse_optional(j, "shader_2", field.Shader[2]);
+    serde::parse_optional(j, "shader_3", field.Shader[3]);
 }
 
 namespace SSBO
@@ -818,6 +856,11 @@ struct BindlessPbrMaterial: rhi::ssbo_template<BindlessPbrMaterial, vk::ShaderSt
     EPbrMaterialFlags      Flags;
     u32                    GeometryThinWalled;
 
+    //# Bindless indices of the textures of the shader or #rhi::invalid_resource_index. @see LPbrMaterialTemplate::TextureBindings::Shader
+    std::array<rhi::resource_index_t, std::size(LPbrMaterialTemplate::ShaderTextureTypes)> ShaderTextures;
+    //# @see LPbrMaterialParameters::ShaderParameters
+    std::array<f32, LPbrMaterialParameters::ShaderParameterCount> ShaderParameters;
+
     NODISCARD constexpr rhi::resource_index_t& GetTexture(LPbrMaterialTemplate::ETextureType Type) noexcept
     {
         switch (Type)
@@ -831,6 +874,10 @@ struct BindlessPbrMaterial: rhi::ssbo_template<BindlessPbrMaterial, vk::ShaderSt
         case LPbrMaterialTemplate::ETextureType::ThinFilm:   return this->ThinFilmTexture;
         case LPbrMaterialTemplate::ETextureType::Subsurface: return this->SubsurfaceTexture;
         case LPbrMaterialTemplate::ETextureType::CoatNormal: return this->CoatNormalTexture;
+        case LPbrMaterialTemplate::ETextureType::Shader0:    return this->ShaderTextures[0];
+        case LPbrMaterialTemplate::ETextureType::Shader1:    return this->ShaderTextures[1];
+        case LPbrMaterialTemplate::ETextureType::Shader2:    return this->ShaderTextures[2];
+        case LPbrMaterialTemplate::ETextureType::Shader3:    return this->ShaderTextures[3];
         }
         std::unreachable();
     }
@@ -853,7 +900,7 @@ struct BindlessPbrMaterial: rhi::ssbo_template<BindlessPbrMaterial, vk::ShaderSt
     }
 };
 static_assert(sizeof(BindlessPbrMaterial) % 16 == 0); // Required.
-static_assert(sizeof(BindlessPbrMaterial) == 304, "Is the shader also modified?");
+static_assert(sizeof(BindlessPbrMaterial) == 480, "Is the shader also modified?");
 static_assert(offsetof(BindlessPbrMaterial, SpecularColor) == 32, "Is the shader also modified?");
 static_assert(offsetof(BindlessPbrMaterial, TransmissionColor) == 64, "Is the shader also modified?");
 static_assert(offsetof(BindlessPbrMaterial, TransmissionScatter) == 80, "Is the shader also modified?");
@@ -865,6 +912,8 @@ static_assert(offsetof(BindlessPbrMaterial, EmissionColor) == 192, "Is the shade
 static_assert(offsetof(BindlessPbrMaterial, UVScale) == 240, "Is the shader also modified?");
 static_assert(offsetof(BindlessPbrMaterial, BaseColorTexture) == 256, "Is the shader also modified?");
 static_assert(offsetof(BindlessPbrMaterial, Sampler) == 292, "Is the shader also modified?");
+static_assert(offsetof(BindlessPbrMaterial, ShaderTextures) == 304, "Is the shader also modified?");
+static_assert(offsetof(BindlessPbrMaterial, ShaderParameters) == 320, "Is the shader also modified?");
 static_assert(rhi::ssbo<BindlessPbrMaterial>);
 
 enum struct ELightFlagBits: u32 /* stable across slang. */

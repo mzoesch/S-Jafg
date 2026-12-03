@@ -24,7 +24,9 @@ typedef std::shared_ptr<LSkeletalMesh> LSkeletalMeshRef;
 //#
 //# The vertices are skinned on the host (#SkinVertices) into vertex buffers that each component owns. The result has
 //# the layout of #LStaticMesh::Vertex, so that every material (and every pass, e.g., shadows) that draws static meshes
-//# draws skinned meshes as well. Only the indices live on the device here.
+//# draws skinned meshes as well. Only the indices live on the device here, and the vertices of rigid primitives: They
+//# move with a single joint (e.g., eyes or hair on the head), so they are drawn as they are with the skinning matrix of
+//# that joint instead of being skinned.
 //#
 //# @see #JMeshSubsystem::LoadSkeletalMesh to load one.
 //#
@@ -32,14 +34,21 @@ struct LSkeletalMesh final
 {
     struct LPrimitive final
     {
+        //# Of the glTF mesh it belongs to. Not unique if that mesh has several. @see #FindPrimitive
+        LString Name;
         //# In the bind pose. In model space (@see #LSkeleton).
         TArray<LStaticMesh::Vertex> Vertices;
         //# One per vertex. The joints are indices into #Skeleton.
         TArray<LSkinInfluence> Influences;
         TArray<u32> Indices;
-        //# Where the vertices of this primitive start in a buffer that holds the vertices of all primitives.
+        //# Where the vertices of this primitive start in a buffer that holds the skinned vertices of all primitives.
+        //# Zero for rigid primitives, which are not skinned.
         u32 FirstVertex{};
+        //# The joint that moves every vertex entirely. Set by #Finalize. @see #DeviceVertices
+        std::optional<u16> RigidJoint;
         rhi::device_buffer DeviceIndices;
+        //# Rigid primitives only: The vertices in the bind pose.
+        rhi::device_buffer DeviceVertices;
     };
 
     //# The triangles that are mostly moved by a set of joints. @see #GetSubset
@@ -65,6 +74,8 @@ struct LSkeletalMesh final
 
     //# Of all primitives. Set by #Finalize.
     u32 VertexCount{};
+    //# Of the primitives that are not rigid: The vertices that are skinned on the host. Set by #Finalize.
+    u32 SkinnedVertexCount{};
     //# In model space. Set by #Finalize.
     LWorldAabb3 BindAabb{ maths::identity<LWorldAabb3> };
     //#
@@ -76,11 +87,14 @@ struct LSkeletalMesh final
     //# Computes everything that is derived from the host data. Call once after the primitives and the skeleton were set.
     ENGINE_API void Finalize();
 
+    //# The first primitive with the name (@see #LPrimitive::Name). Empty if there is none.
+    NODISCARD ENGINE_API std::optional<u32> FindPrimitive(LStringView PrimitiveName) const noexcept;
+
     NODISCARD FORCEINLINE bool IsOnDevice() const noexcept
     {
         return !this->Primitives.empty() && !!*this->Primitives.front().DeviceIndices;
     }
-    //# Uploads the indices of all primitives.
+    //# Uploads the indices of all primitives and the vertices of the rigid ones.
     ENGINE_API void LoadToDevice();
 
     //#

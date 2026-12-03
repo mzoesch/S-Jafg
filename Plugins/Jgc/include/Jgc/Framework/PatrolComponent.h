@@ -36,13 +36,13 @@ public:
     f32 AcceptanceRadius{ 0.75f };
     //# How long to wait at every waypoint. In seconds.
     CLASS_FIELD(EditorEditable)
-    f32 WaitTime{ 1.5f };
+    f32 WaitTime{ 20.0f };
     //# Scales the speed (the length of the move direction). In [0, 1].
     CLASS_FIELD(EditorEditable)
     f32 SpeedScale{ 1.0f };
     //# Whether to sprint on every second way, so that all speeds are seen.
     CLASS_FIELD(EditorEditable)
-    bool bSprintEverySecondWay{ true };
+    bool bSprintEverySecondWay{ false };
 
 private:
 

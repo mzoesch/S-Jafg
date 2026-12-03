@@ -73,7 +73,18 @@ public:
     NODISCARD FORCEINLINE LSkeleton const* GetSkeleton() const noexcept { return this->Mesh ? this->Mesh->Skeleton.get() : nullptr; }
 
     void SetMaterialInstance(LMaterialInstanceRef Instance) noexcept;
+    //# What every primitive is drawn with that has no pbr material of its own (@see #SetPrimitivePbrMaterialInstance).
     void SetPbrMaterialInstance(LPbrMaterialInstanceRef Instance) noexcept;
+    NODISCARD FORCEINLINE LPbrMaterialInstanceRef const& GetPbrMaterialInstance() const noexcept { return this->PbrMaterialInstance; }
+
+    //#
+    //# Draws one primitive of the mesh (@see #LSkeletalMesh::FindPrimitive) with a pbr material of its own, e.g., the
+    //# eyes of a body. Null draws it with the one of the component again. Belongs to the current mesh: Setting
+    //# another mesh removes them all.
+    //#
+    void SetPrimitivePbrMaterialInstance(u32 Primitive, LPbrMaterialInstanceRef Instance) noexcept;
+    //# The own pbr material of the primitive. Null if it has none.
+    NODISCARD LPbrMaterialInstanceRef GetPrimitivePbrMaterialInstance(u32 Primitive) const noexcept;
 
     //# ---------- Animation ----------
 
@@ -121,6 +132,20 @@ public:
     //# One per joint, or empty.
     NODISCARD FORCEINLINE std::span<LJointProportion const> GetProportions() const noexcept { return this->Proportions; }
 
+    //# ---------- Following ----------
+
+    //#
+    //# Whether to take the pose of the parent instead of animating itself, e.g., for hair or clothes that are made for
+    //# the skeleton of a body: Skinned with the skinning matrices of the parent skeletal mesh (with its proportions)
+    //# of the same frame. The mesh must be made for a skeleton with the same joints in the same order. The clips, the
+    //# pose modifier and the proportions of this component are not used then, and its own pose stays as it is.
+    //# Place it directly below the body without a transform of its own. Without such a parent, it shows its own pose.
+    //#
+    void SetFollowParentPose(bool bFollow) noexcept;
+    NODISCARD FORCEINLINE bool IsFollowingParentPose() const noexcept { return this->bFollowParentPose; }
+    //# The parent whose pose is drawn. Null if not following, or if the parent has no such pose (yet).
+    NODISCARD ASkeletalMeshComponent const* GetPoseLeader() const noexcept;
+
     //# ---------- Pose ----------
 
     //# Of the last tick. Relative to the parent joints. Empty without a mesh.
@@ -151,14 +176,29 @@ private:
     void ReleaseFrameBuffers() noexcept;
     //# Whether #Info is drawn for a controller that looks out of a first-person eye of this actor.
     NODISCARD bool IsSeenFromInside(LActorRenderInfo const& Info) const noexcept;
-    //# Skins the vertices of the frame of #Info to the current pose, if they are not yet. Once per frame.
-    void SkinForFrame(LRenderInfo const& Info) const;
+    //# The pose that is drawn: The one of the leader (see #GetPoseLeader), else the own one.
+    struct LPoseSource final
+    {
+        ASkeletalMeshComponent const* Owner;
+        std::span<LMat4F const> Model;
+        std::span<LMat4F const> Skin;
+        u64 Version;
+    };
+    //# Empty if there is nothing to draw (no mesh, or no valid pose).
+    NODISCARD std::optional<LPoseSource> GetPoseSource() const noexcept;
+    //# Skins the vertices of the frame of #Info to the pose, if they are not yet. Once per frame and pose.
+    void SkinForFrame(LRenderInfo const& Info, LPoseSource const& Pose) const;
+    //#
     //# Draws the vertices that #SkinForFrame skinned for the frame. @param Subset Null draws everything.
-    void DrawSkinned(LActorRenderInfo const& Info, LSkeletalMesh::LSubset const* Subset, LWorldTrans const& Transform) const;
+    //# @param Center Where translucent draws are sorted from.
+    //#
+    void DrawSkinned(LActorRenderInfo const& Info, LSkeletalMesh::LSubset const* Subset, LWorldTrans const& Transform, LWorldVec3 const& Center) const;
 
     LSkeletalMeshRef Mesh;
     LMaterialInstanceRef MaterialInstance;
     LPbrMaterialInstanceRef PbrMaterialInstance;
+    //# Per primitive (or fewer): Its own pbr material. Null where it has none. @see #SetPrimitivePbrMaterialInstance
+    TArray<LPbrMaterialInstanceRef> PrimitivePbrMaterials;
 
     TArray<LAnimationLibraryRef> Libraries;
     //# Per clip, against the skeleton of #Mesh. Cleared when the mesh changes.
@@ -177,10 +217,14 @@ private:
     TArray<LString> FirstPersonJoints;
     LSkeletalMesh::LSubset const* FirstPersonSubset{};
 
+    //# @see #SetFollowParentPose
+    bool bFollowParentPose{};
+
     struct LFrameBuffer final
     {
         rhi::mapped_device_buffer Vertices;
-        //# The #PoseVersion the vertices are skinned to.
+        //# The pose the vertices are skinned to: Of which component (see #LPoseSource), and its #PoseVersion.
+        ASkeletalMeshComponent const* SkinnedOwner{};
         u64 SkinnedVersion{ ~0ull };
     };
     //# Per frame in flight. Allocated on the first draw.

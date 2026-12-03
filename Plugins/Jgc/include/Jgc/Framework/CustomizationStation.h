@@ -4,6 +4,7 @@
 
 #include "Jgc/Framework/InteractableComponent.h"
 #include "Jgc/Framework/HumanoidShapeComponent.h"
+#include "Jgc/Framework/HumanoidAppearanceComponent.h"
 #include "CustomizationStation.generated.h"
 
 namespace Jafg
@@ -19,7 +20,8 @@ namespace Jgc
 {
 
 //#
-//# A place where a humanoid changes the shape of its body (#AHumanoidShapeComponent). Interacting with it puts the
+//# A place where a humanoid changes the shape of its body (#AHumanoidShapeComponent), and its skin and hair if it has
+//# them (#AHumanoidAppearanceComponent). Interacting with it puts the
 //# instigator into its center, facing forward, and its controller possesses the avatar of the station instead. The
 //# view comes from the front (an eye of the station), and the shape is changed with a window
 //# (#ACustomizationInputComponent).
@@ -54,6 +56,10 @@ public:
     NODISCARD AHumanoidShapeComponent* GetOccupantShape() const noexcept;
     //# The shape of the occupant when it entered. Empty without an occupant.
     NODISCARD FORCEINLINE std::optional<LHumanoidShape> const& GetOriginalShape() const noexcept { return this->OriginalShape; }
+    //# The skin and the hair of the occupant. Null without an occupant, or if it has none to change.
+    NODISCARD AHumanoidAppearanceComponent* GetOccupantAppearance() const noexcept;
+    //# The skin and the hair of the occupant when it entered. Empty without an occupant or without an appearance.
+    NODISCARD FORCEINLINE std::optional<LHumanoidAppearance> const& GetOriginalAppearance() const noexcept { return this->OriginalAppearance; }
 
     //#
     //# Puts an avatar into the station: It stands in the center, faces forward, and its controller possesses the
@@ -63,7 +69,7 @@ public:
     bool Enter(Jafg::AAvatarComponent& NewOccupant);
     //#
     //# Lets the occupant leave where it stands. Its controller possesses it again.
-    //# @param bApply Whether to keep the changes to the shape. Otherwise, the original shape is restored.
+    //# @param bApply Whether to keep the changes. Otherwise, the original shape and appearance are restored.
     //#
     void Leave(bool bApply);
 
@@ -76,6 +82,7 @@ private:
     //# The avatar of this station while occupied. Kept, because the actor no longer finds it while it is torn down.
     Jafg::AAvatarComponent* StationAvatar{};
     std::optional<LHumanoidShape> OriginalShape;
+    std::optional<LHumanoidAppearance> OriginalAppearance;
 };
 
 //#

@@ -12,4 +12,5 @@
 #include "TestTextSearch.h"
 #include "TestInputRange.h"
 #include "TestScreenshot.h"
+#include "TestMipMaps.h"
 #include "TestPbrMaterial.h"

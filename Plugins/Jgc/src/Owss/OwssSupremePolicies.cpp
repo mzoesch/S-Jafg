@@ -101,15 +101,8 @@ static void LoadGymCollection(Jafg::LWorld& World)
             Comp.SetLocalTranslationByTeleport({-3.0, 0.0, 12.5});
             Comp.SetLocalRotatorByTeleport(maths::radians(LWorldVec3{0, 180, 0}));
         })};
-        Statue.EmplaceSceneComponentTo<Jafg::AStaticMeshComponent>(Rigid, [&](Jafg::AStaticMeshComponent& Comp)
-        {
-            auto& Frontend{World.GetMutableFrontend()};
-            Comp.SetMesh(JgcInfo, "Rigged/Human/FacelessMale.glb");
-            Comp.SetPbrMaterialInstance(Frontend.GetSubsystemChecked<Jafg::JMaterialSubsystem>()
-                ->GetPbrInstance(JgcInfo, "Materials/Skin"));
-        });
-        Rigid.MakeConvex();
-        Rigid.AddToSimulation(Jafg::ESimulationAddingBehavior::Preserve);
+
+        Jgc::EquipHumanoidBody(Statue);
     }
 
     /*
@@ -256,7 +249,7 @@ static void LoadGymCollection(Jafg::LWorld& World)
 
     Jgc::SpawnCustomizationStation(World, {-3.5, 0.0, 7.5}, LWorldQuat{maths::radians(LWorldVec3{0, 180, 0})});
 
-    // Jgc::SpawnPatrollingHumanoid(World, {{-6.0, 0.1, 6.0}, {6.0, 0.1, 6.0}});
+    Jgc::SpawnPatrollingHumanoid(World, {{-6.0, 0.0, 6.0}, {20.0, 0.0, 6.0}, {-6.0, 0.0, -21.0}});
 }
 
 void Jgc::AOwssSupremePolicies::BeginClassLife(Jafg::LBeginClassLifeInfo const& Info)

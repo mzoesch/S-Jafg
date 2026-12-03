@@ -148,8 +148,11 @@ void Jafg::WTabOverlay::Construct()
 {
     Super::Construct();
 
-    check(this->Possibilities)
-    this->Possibilities->RegisterOverlay(*this);
+    check(this->Possibilities || this->bFixedTabs)
+    if (this->Possibilities)
+    {
+        this->Possibilities->RegisterOverlay(*this);
+    }
 
     if (this->Wrapper == nullptr)
     {
@@ -215,52 +218,76 @@ Jafg::WTabOverlay::Tab Jafg::WTabOverlay::RegisterTab(LTabCreateInfo&& Info)
     }
 
     check(Info.Selector)
-    BeginStyling(*this->Selectors).StaticRoot<WTabOverlaySelector>(std::move(*Info.Selector)).SaveTo(&Tab.first)
-        .Selected(bActivated)
-        .OnKeyEventFocused([this](WNode& Self, LNodeKeyEventInfo const& Info, LKeyEvent const& Event)
-        {
-            if (Event.Is<ERawInputStateBits::Press>(LPhysicalKey::FromLogical(ELogicalKey::LeftMouseButton)))
+    if (this->bFixedTabs)
+    {
+        BeginStyling(*this->Selectors).StaticRoot<WTabOverlaySelector>(std::move(*Info.Selector)).SaveTo(&Tab.first)
+            .Selected(bActivated)
+            .OnKeyEventFocused([this](WNode& Self, LNodeKeyEventInfo const& Info, LKeyEvent const& Event)
             {
-                check(this->Switcher)
-                this->SetSelectedTab(*StaticCast<WTabOverlaySelector>(&Self));
-                if (!this->UiTickHandle.IsValid())
+                if (Event.Is<ERawInputStateBits::Press>(LPhysicalKey::FromLogical(ELogicalKey::LeftMouseButton)))
                 {
-                    this->UiTickHandle = this->GetViewport().OnLateTick.Emplace([this, &Self]
-                    {
-                        return this->MouseTabMoveTick(Self.AsStatic<WTabOverlaySelector>());
-                    });
+                    this->SetSelectedTab(*StaticCast<WTabOverlaySelector>(&Self));
+                    return LNodeReply::Handled();
                 }
-                return LNodeReply::Handled();
-            }
-            if (Event.Is<ERawInputStateBits::Press>(LPhysicalKey::FromLogical(ELogicalKey::RightMouseButton)))
+                return LNodeReply::Unhandled();
+            })
+            .Delegate(this->DefaultSelectorDelegate);
+        check(Tab.first)
+        Tab.first->RemoveCloseButton();
+    }
+    else
+    {
+        BeginStyling(*this->Selectors).StaticRoot<WTabOverlaySelector>(std::move(*Info.Selector)).SaveTo(&Tab.first)
+            .Selected(bActivated)
+            .OnKeyEventFocused([this](WNode& Self, LNodeKeyEventInfo const& Info, LKeyEvent const& Event)
             {
-                this->CreateTabMenu(Info.CursorLocation, *StaticCast<WTabOverlaySelector>(&Self));
-                return LNodeReply::Handled();
-            }
-            if (Event.Is<ERawInputStateBits::Release>(LPhysicalKey::FromLogical(ELogicalKey::MiddleMouseButton)))
+                if (Event.Is<ERawInputStateBits::Press>(LPhysicalKey::FromLogical(ELogicalKey::LeftMouseButton)))
+                {
+                    check(this->Switcher)
+                    this->SetSelectedTab(*StaticCast<WTabOverlaySelector>(&Self));
+                    if (!this->UiTickHandle.IsValid())
+                    {
+                        this->UiTickHandle = this->GetViewport().OnLateTick.Emplace([this, &Self]
+                        {
+                            return this->MouseTabMoveTick(Self.AsStatic<WTabOverlaySelector>());
+                        });
+                    }
+                    return LNodeReply::Handled();
+                }
+                if (Event.Is<ERawInputStateBits::Press>(LPhysicalKey::FromLogical(ELogicalKey::RightMouseButton)))
+                {
+                    this->CreateTabMenu(Info.CursorLocation, *StaticCast<WTabOverlaySelector>(&Self));
+                    return LNodeReply::Handled();
+                }
+                if (Event.Is<ERawInputStateBits::Release>(LPhysicalKey::FromLogical(ELogicalKey::MiddleMouseButton)))
+                {
+                    this->CloseTab(StaticCast<WTabOverlaySelector>(&Self));
+                    return LNodeReply::Handled();
+                }
+                return LNodeReply::Unhandled();
+            })
+            .OnKeyEventUnfocused([this](WNode& Self, LNodeKeyEventInfo const& Info, LKeyEvent const& Event)
             {
-                this->CloseTab(StaticCast<WTabOverlaySelector>(&Self));
-                return LNodeReply::Handled();
-            }
-            return LNodeReply::Unhandled();
-        })
-        .OnKeyEventUnfocused([this](WNode& Self, LNodeKeyEventInfo const& Info, LKeyEvent const& Event)
-        {
-            if (Event.Is<ERawInputStateBits::Press>(LPhysicalKey::FromLogical(ELogicalKey::RightMouseButton)))
-            {
-                this->CreateTabMenu(Info.CursorLocation, *StaticCast<WTabOverlaySelector>(&Self));
-                return LNodeReply::Handled();
-            }
-            if (Event.Is<ERawInputStateBits::Release>(LPhysicalKey::FromLogical(ELogicalKey::MiddleMouseButton)))
-            {
-                this->CloseTab(StaticCast<WTabOverlaySelector>(&Self));
-                return LNodeReply::Handled();
-            }
-            return LNodeReply::Unhandled();
-        })
-        .Delegate(this->DefaultSelectorDelegate);
+                if (Event.Is<ERawInputStateBits::Press>(LPhysicalKey::FromLogical(ELogicalKey::RightMouseButton)))
+                {
+                    this->CreateTabMenu(Info.CursorLocation, *StaticCast<WTabOverlaySelector>(&Self));
+                    return LNodeReply::Handled();
+                }
+                if (Event.Is<ERawInputStateBits::Release>(LPhysicalKey::FromLogical(ELogicalKey::MiddleMouseButton)))
+                {
+                    this->CloseTab(StaticCast<WTabOverlaySelector>(&Self));
+                    return LNodeReply::Handled();
+                }
+                return LNodeReply::Unhandled();
+            })
+            .Delegate(this->DefaultSelectorDelegate);
+    }
 
     auto Result{this->Tabs.back()};
+    if (bActivated)
+    {
+        this->OnSelectedTabChanged.InvokeIfBound(*this, Result);
+    }
 
     for (LTabCreateInfo& Sibling : Info._Siblings)
     {
@@ -312,9 +339,26 @@ void Jafg::WTabOverlay::SetSelectedTab(WTabOverlaySelector& Target)
 
     auto It{algo::find(this->Tabs, &Target, &Tab::first)};
     check(It != this->Tabs.end())
+    bool const bChanged{this->Switcher->GetActiveNode() != It->second};
     this->Switcher->SetActiveNode(*It->second);
 
+    if (bChanged)
+    {
+        this->OnSelectedTabChanged.InvokeIfBound(*this, *It);
+    }
+
     return;
+}
+
+std::optional<Jafg::WTabOverlay::Tab> Jafg::WTabOverlay::GetSelectedTab() const noexcept
+{
+    if (!this->Switcher || !this->Switcher->IsActiveNodeValid())
+    {
+        return {};
+    }
+    WNode const* const Active{this->Switcher->GetActiveNode()};
+    auto It{algo::find_if(this->Tabs, [Active](Tab const& Candidate) { return Candidate.second == Active; })};
+    return It != this->Tabs.end() ? std::optional<Tab>{*It} : std::nullopt;
 }
 
 void Jafg::WTabOverlay::InitializeBoilerplate()
@@ -724,6 +768,12 @@ void Jafg::WTabOverlaySelector::CtorLogic() noexcept
     this->LoadRightIcon();
 
     return;
+}
+
+void Jafg::WTabOverlaySelector::RemoveCloseButton() noexcept
+{
+    this->RightIcon = {};
+    this->DecoupledRightKeyEvent = nullptr;
 }
 
 void Jafg::WTabOverlaySelector::LoadRightIcon()

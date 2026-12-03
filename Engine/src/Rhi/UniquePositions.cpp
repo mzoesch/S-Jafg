@@ -7,41 +7,11 @@
 //#
 
 #include "UniquePositions.h"
+#include "PositionBits.h"
 
-namespace
-{
-
-struct LPositionBits final
-{
-    u32 X;
-    u32 Y;
-    u32 Z;
-
-    FORCEINLINE bool operator==(LPositionBits const&) const noexcept = default;
-};
-
-//# Bitwise, so that it is exact and cheap. But -0 and +0 are the same position.
-FORCEINLINE u32 ToBits(f32 const Value) noexcept
-{
-    return Value == 0.0f ? 0u : std::bit_cast<u32>(Value);
-}
-
-FORCEINLINE LPositionBits ToBits(LVec3F const& Position) noexcept
-{
-    return {ToBits(Position.x), ToBits(Position.y), ToBits(Position.z)};
-}
-
-FORCEINLINE u64 Hash(LPositionBits const& Bits) noexcept
-{
-    u64 H{  (static_cast<u64>(Bits.X) * 0x9E3779B97F4A7C15ull)
-          ^ (static_cast<u64>(Bits.Y) * 0xC2B2AE3D27D4EB4Full)
-          ^ (static_cast<u64>(Bits.Z) * 0x165667B19E3779F9ull)
-          };
-    H ^= H >> 29;
-    return H;
-}
-
-} /* ~Anonymous namespace */
+using Jafg::Detail::LPositionBits;
+using Jafg::Detail::ToBits;
+using Jafg::Detail::Hash;
 
 JPH::Array<JPH::Vec3> Jafg::Detail::GatherUniquePositions(TArray<LStaticMesh::HostMesh> const& Meshes)
 {

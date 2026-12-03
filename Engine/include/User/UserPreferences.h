@@ -90,6 +90,20 @@ public:
     CLASS_FIELD(Config)
     TPreference<i32> MaxTps{ UnlimitedTps };
 
+    //#
+    //# How many samples per pixel smooth the edges of what is drawn (MSAA): 1 is off, 0 is as many as the device
+    //# supports. Others are rounded down to a power of two and to what the device supports. Applied at startup.
+    //#
+    CLASS_FIELD(Config)
+    TPreference<u32> MsaaSamples{ 0u };
+
+    //# Whether surfaces reflect what is around the eye (a reflection probe). Else, the ambient light is uniform.
+    CLASS_FIELD(Config)
+    TPreference<bool> Reflections{ true };
+    //# The size of a face of the reflection probe in pixels: 64, 128 or 256. @see LReflectionProbe
+    CLASS_FIELD(Config)
+    TPreference<u32> ReflectionResolution{ 128u };
+
     //# The texture quality hint. May not be respected by all clients.
     CLASS_FIELD(Config)
     TPreference<ETextureQualityBits> TextureQuality{ ETextureQualityBits::Standard };

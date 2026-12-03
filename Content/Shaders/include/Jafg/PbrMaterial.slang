@@ -91,6 +91,26 @@ struct PbrMaterial
     uint flags;
     /// geometry_thin_walled. Zero or one.
     uint geometry_thin_walled;
+
+    ///
+    /// Linear data textures (or INVALID_INDEX) and values for shaders of their own that OpenPBR does not have, e.g.,
+    /// the maps and the age of Skin.slang. That shader documents what they mean. Pbr.slang does not use them.
+    /// @see Jafg::LPbrMaterialTemplate::TextureBindings::Shader and Jafg::LPbrMaterialParameters::ShaderParameters
+    ///
+    uint shader_texture_0;
+    uint shader_texture_1;
+    uint shader_texture_2;
+    uint shader_texture_3;
+    float4 shader_parameters_0;
+    float4 shader_parameters_1;
+    float4 shader_parameters_2;
+    float4 shader_parameters_3;
+    float4 shader_parameters_4;
+    float4 shader_parameters_5;
+    float4 shader_parameters_6;
+    float4 shader_parameters_7;
+    float4 shader_parameters_8;
+    float4 shader_parameters_9;
 };
 
 /// Stable across the shader barrier. @see Jafg::EPbrMaterialBits
@@ -98,6 +118,7 @@ static const uint PBR_MATERIAL_FLAG_ALPHA_MASK      = 0x1u << 0;
 static const uint PBR_MATERIAL_FLAG_DOUBLE_SIDED    = 0x1u << 1;
 static const uint PBR_MATERIAL_FLAG_DIRECTX_NORMALS = 0x1u << 2;
 static const uint PBR_MATERIAL_FLAG_ALPHA_BLEND     = 0x1u << 3;
+static const uint PBR_MATERIAL_FLAG_ALPHA_FROM_SHADER_0 = 0x1u << 4;
 
 /// The texture coordinates of the material for the ones of the mesh.
 float2 pbr_material_uv(PbrMaterial material, float2 uv)
@@ -115,10 +136,16 @@ bool pbr_material_is_double_sided(PbrMaterial material)
     return pbr_material_is_thin_walled(material) || (material.flags & PBR_MATERIAL_FLAG_DOUBLE_SIDED) != 0u;
 }
 
-/// Whether the coverage of the material comes from the alpha of the base color texture.
+/// Whether the coverage of the material comes from the alpha of a texture (see pbr_material_alpha_texture).
 bool pbr_material_uses_alpha(PbrMaterial material)
 {
     return (material.flags & (PBR_MATERIAL_FLAG_ALPHA_MASK | PBR_MATERIAL_FLAG_ALPHA_BLEND)) != 0u;
+}
+
+/// The texture whose alpha is the coverage, if the material uses any, or INVALID_INDEX.
+uint pbr_material_alpha_texture(PbrMaterial material)
+{
+    return (material.flags & PBR_MATERIAL_FLAG_ALPHA_FROM_SHADER_0) != 0u ? material.shader_texture_0 : material.base_color_texture;
 }
 
 /// Whether the material is drawn translucent. Equals Jafg::LPbrMaterialParameters::IsTranslucent.
@@ -133,16 +160,16 @@ bool pbr_material_is_translucent(PbrMaterial material)
 }
 
 ///
-/// The coverage (geometry_opacity times the alpha of the base color texture, if used) and whether the surface is
+/// The coverage (geometry_opacity times the alpha of its texture, if used) and whether the surface is
 /// there at all at the point: Alpha masked materials discard below the alpha cutoff and are fully opaque elsewhere.
-/// base_color_alpha is the sampled alpha of the base color texture, or one if there is none.
+/// alpha is the sampled alpha of the texture of the coverage (see pbr_material_alpha_texture), or one if there is none.
 ///
-bool pbr_material_coverage(PbrMaterial material, float base_color_alpha, out float coverage)
+bool pbr_material_coverage(PbrMaterial material, float alpha, out float coverage)
 {
     coverage = saturate(material.geometry_opacity);
     if (pbr_material_uses_alpha(material))
     {
-        coverage *= base_color_alpha;
+        coverage *= alpha;
     }
     if ((material.flags & PBR_MATERIAL_FLAG_ALPHA_MASK) != 0u)
     {

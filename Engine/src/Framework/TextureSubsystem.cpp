@@ -146,6 +146,7 @@ Jafg::LTexture2Ref Jafg::JTextureSubsystem::FindOrAdd(LPluginInfo Namespace, LSt
         check(It->second->GetHostCreateInfo().Format == HostCreateInfo.Format)
         check(It->second->GetDeviceCreateInfo().DesiredMipLevels == DeviceCreateInfo.DesiredMipLevels)
         check(It->second->GetDeviceCreateInfo().Samples == DeviceCreateInfo.Samples)
+        /* The mask cutoff may differ: It only improves the mips, and the first one to load the texture decides. */
         return It->second;
     }
 
@@ -417,6 +418,13 @@ std::optional<rhi::resource_index_t> Jafg::JTextureSubsystem::_Vk_AddTransientIm
     this->GetFrontend().Vk_GetDevice().updateDescriptorSets(Writes, {});
 
     return static_cast<rhi::resource_index_t>(Idx);
+}
+
+void Jafg::JTextureSubsystem::_Vk_RemoveTransientImageFromGlobalBindlessArray(rhi::resource_index_t const Index) noexcept
+{
+    check(Index != rhi::invalid_resource_index && Index < BindlessTextureArrayCapacity)
+    /* The descriptor stays as it is until the slot is used again. Nothing samples it meanwhile. */
+    this->FreeBindlessTextureArraySlots.free(Index);
 }
 
 void Jafg::JTextureSubsystem::_Vk_AllocateBindlessPool()

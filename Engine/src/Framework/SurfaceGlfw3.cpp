@@ -511,12 +511,14 @@ void Jafg::LSurfaceGlfw3::OnRender()
         });
 
     constexpr vk::ClearValue ClearColor(vk::ClearColorValue(std::array<f32,4>{0.0f, 0.0f, 0.0f, 1.0f}));
+    /* Without samples, straight into the image of the swapchain. */
+    bool const bMultisampled{this->GetFrontend().Vk_GetMsaaSampleCount() != vk::SampleCountFlagBits::e1};
     vk::RenderingAttachmentInfo ColorAttachmentInfo{
-        .imageView = this->Vk_ColorImageView,
+        .imageView = bMultisampled ? *this->Vk_ColorImageView : *this->Vk_SwapchainImageViews[Info.Image],
         .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-        .resolveMode = vk::ResolveModeFlagBits::eAverage,
-        .resolveImageView = this->Vk_SwapchainImageViews[Info.Image],
-        .resolveImageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .resolveMode = bMultisampled ? vk::ResolveModeFlagBits::eAverage : vk::ResolveModeFlagBits::eNone,
+        .resolveImageView = bMultisampled ? *this->Vk_SwapchainImageViews[Info.Image] : nullptr,
+        .resolveImageLayout = bMultisampled ? vk::ImageLayout::eColorAttachmentOptimal : vk::ImageLayout::eUndefined,
         .loadOp = vk::AttachmentLoadOp::eClear,
         .storeOp = vk::AttachmentStoreOp::eStore,
         .clearValue = ClearColor
@@ -2004,7 +2006,7 @@ void Jafg::LSurfaceGlfw3::__Vk_CreateColorResources()
         .extent = vk::Extent3D{ this->SurfaceExtent.width, this->SurfaceExtent.height, 1 },
         .mipLevels = 1,
         .arrayLayers = 1,
-        .samples = Frontend.Vk_GetMaxMsaaSampleCount(),
+        .samples = Frontend.Vk_GetMsaaSampleCount(),
         .tiling = vk::ImageTiling::eOptimal,
         .usage = vk::ImageUsageFlagBits::eTransientAttachment | vk::ImageUsageFlagBits::eColorAttachment,
         .sharingMode = vk::SharingMode::eExclusive,

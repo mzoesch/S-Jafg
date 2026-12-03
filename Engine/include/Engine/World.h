@@ -40,6 +40,7 @@ class ASupremePolicies;
 class WWorldNode;
 class ARigidComponent;
 class LShadowAtlas;
+struct LLight;
 struct LSubsystemCollection;
 struct LRenderInfo;
 struct LActorRenderInfo;
@@ -253,6 +254,12 @@ public:
 
         //# Bindless index of the screen space ambient occlusion for this eye, if any.
         rhi::resource_index_t AmbientOcclusionTexture{ rhi::invalid_resource_index };
+        //# Bindless indices of the maps of the reflection probe of this eye, if any. @see LReflectionProbe
+        rhi::resource_index_t ReflectionTexture{ rhi::invalid_resource_index };
+        rhi::resource_index_t IrradianceTexture{ rhi::invalid_resource_index };
+        rhi::resource_index_t ReflectionDistanceTexture{ rhi::invalid_resource_index };
+        //# Where the maps of the reflection probe were made from.
+        LWorldVec3 ReflectionCenter{ 0.0f };
 
         //#
         //# What translucent drawables can see behind them. Without it, they are still drawn after everything opaque,
@@ -272,6 +279,9 @@ public:
         };
         LTranslucency const* Translucency{};
 
+        //# Whether editor and debug overlays are drawn. @see LActorRenderInfo::bOverlays
+        bool bOverlays{ true };
+
         //# The controller whose view is drawn. Null if no controller sees this draw directly (e.g., shadow maps).
         APersonaController const* Viewer{};
     };
@@ -288,6 +298,11 @@ public:
         std::size_t ShadowViewLimit;
         //# The shadows of the lights, if any. Lights without a view are not shadowed.
         LShadowAtlas const* Shadows{};
+        //#
+        //# If set, these lights instead of the ones of the world (e.g., a studio light for a preview of an actor). They
+        //# are never shadowed.
+        //#
+        std::optional<std::span<LLight const>> Lights;
     };
     //#
     //# Writes the lights of the world and the views of their shadows for the pbr pipeline. Once per frame, before any
@@ -435,6 +450,16 @@ public:
     NODISCARD FORCEINLINE constexpr f32 GetIblSpecularIntensity() const noexcept { return this->IblSpecularIntensity; }
     NODISCARD FORCEINLINE constexpr f32& GetMutableIblSpecularIntensity() noexcept { return this->IblSpecularIntensity; }
     FORCEINLINE constexpr void SetIblSpecularIntensity(f32 I) noexcept { this->IblSpecularIntensity = I; }
+    //#
+    //# From how far (m) from the eye the reflection probe of a view fades into the uniform ambient light, and from how
+    //# far on only that is left: The probe sees what is around the eye, not what is around faraway surfaces.
+    //#
+    NODISCARD FORCEINLINE constexpr f32 GetReflectionFadeStart() const noexcept { return this->ReflectionFadeStart; }
+    NODISCARD FORCEINLINE constexpr f32& GetMutableReflectionFadeStart() noexcept { return this->ReflectionFadeStart; }
+    FORCEINLINE constexpr void SetReflectionFadeStart(f32 Distance) noexcept { this->ReflectionFadeStart = Distance; }
+    NODISCARD FORCEINLINE constexpr f32 GetReflectionFadeEnd() const noexcept { return this->ReflectionFadeEnd; }
+    NODISCARD FORCEINLINE constexpr f32& GetMutableReflectionFadeEnd() noexcept { return this->ReflectionFadeEnd; }
+    FORCEINLINE constexpr void SetReflectionFadeEnd(f32 Distance) noexcept { this->ReflectionFadeEnd = Distance; }
 
     NODISCARD FORCEINLINE constexpr bool ShouldTickPhysics() const noexcept { return !this->IsTimeDesisted() && !this->IsLinearWorldDormant(); }
     NODISCARD LPhysicsSystem& GetWorldGlobalPhysicsSystem() noexcept { return this->PhysicsSystem; }
@@ -517,6 +542,8 @@ private:
     f32 IblSpecularMaxLod{ 4.0f };
     f32 IblDiffuseIntensity{ 1.0f };
     f32 IblSpecularIntensity{ 1.0f };
+    f32 ReflectionFadeStart{ 30.0f };
+    f32 ReflectionFadeEnd{ 60.0f };
 
     LPhysicsSystem PhysicsSystem{ ESkipInit::Here };
     TArray<ARigidComponent*> RigidComponents;

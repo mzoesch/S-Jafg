@@ -16,6 +16,10 @@ void Jafg::ABillboardComponent::GatherDraws(LDrawGatherInfo const& Gather, LPare
 
 void Jafg::ABillboardComponent::RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const
 {
+    if (!Info.bOverlays)
+    {
+        return;
+    }
     check(this->Billboard.GetTexture())
 
     Info.PostRenderDelegates.emplace_back([this, Translation=Packet.Transform.t](LActorRenderInfo const& Info)

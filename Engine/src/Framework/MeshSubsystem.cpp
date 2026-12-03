@@ -402,6 +402,20 @@ void Jafg::JMeshSubsystem::DeferRelease(TArray<rhi::mapped_device_buffer> Buffer
         });
 }
 
+void Jafg::JMeshSubsystem::DeferRelease(std::shared_ptr<void const> Resource) const
+{
+    if (!Resource)
+    {
+        return;
+    }
+    check(GEngine)
+    this->DeferredReleases.push_back(LDeferredRelease{
+        .Frame = GEngine->FrameCount + static_cast<u64>(rhi::max_frames_in_flight) + 1u,
+        .Buffers = {},
+        .Resource = std::move(Resource),
+        });
+}
+
 void Jafg::JMeshSubsystem::ReleaseDeferred() const noexcept
 {
     check(GEngine)

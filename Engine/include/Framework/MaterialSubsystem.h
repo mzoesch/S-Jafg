@@ -93,8 +93,14 @@ public:
     NODISCARD LMaterialInstanceRef GetInstance(LMaterialRef Material);
     NODISCARD LMaterialInstanceRef GetInstanceFromName(LPluginInfo Namespace, LStringView Name);
 
-    //# Get a bindless instance to a pbr material.
+    //# Get a bindless instance to a pbr material. Shared by everything that asks for the same material.
     NODISCARD LPbrMaterialInstanceRef GetPbrInstance(LPluginInfo Namespace, LStringView Name);
+    //#
+    //# A new bindless instance of a pbr material for its owners alone, e.g., to change the skin color of one character
+    //# (@see #LPbrMaterialInstance::MakeDirty). Starts with the data and the textures of the shared instance (see
+    //# #GetPbrInstance). Its bindless slot is released in the first frame in which nothing but this subsystem holds it.
+    //#
+    NODISCARD ENGINE_API LPbrMaterialInstanceRef CreateUniquePbrInstance(LPluginInfo Namespace, LStringView Name);
 
     //# The namespace of a pbr template of this subsystem. Null if it is not one of them.
     NODISCARD LPluginInfo FindPbrTemplateNamespace(LPbrMaterialTemplate const& Template) const noexcept;
@@ -138,7 +144,10 @@ public:
     NODISCARD std::optional<rhi::resource_index_t> _Vk_AddInstanceToGlobalBindlessArray(LPbrMaterialInstance* Instance);
     void RemoveInstanceFromGlobalBindlessArray(LPbrMaterialInstance* Instance);
 
+    //# The shared instances. @see #GetPbrInstance
     NODISCARD FORCEINLINE TArray<LPbrMaterialInstanceRef> const& GetBindlessPbrInstances() const noexcept { return this->PbrInstances; }
+    //# The instances of #CreateUniquePbrInstance that are alive.
+    NODISCARD FORCEINLINE TArray<LPbrMaterialInstanceRef> const& GetUniquePbrInstances() const noexcept { return this->UniquePbrInstances; }
 
     ENGINE_API void UpdateMaterialsFor(std::size_t Sync);
     NODISCARD FORCEINLINE constexpr std::size_t GetBindlessPbrInstanceLimit() const noexcept { return this->PbrInstanceLimit; }
@@ -171,6 +180,8 @@ private:
 
     void PrepareBindless();
     TArray<LPbrMaterialInstanceRef> PbrInstances;
+    //# @see #CreateUniquePbrInstance. Released by #UpdateMaterialsFor once this is the last reference.
+    TArray<LPbrMaterialInstanceRef> UniquePbrInstances;
     algo::dynamic_bit_set FreeBindlessPbrMaterialArraySlots;
 
     std::size_t PbrInstanceLimit{ 256uz }; // TODO: Make dynamic.

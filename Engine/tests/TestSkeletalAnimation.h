@@ -245,6 +245,7 @@ TRIVIAL_TEST_CASE("animation", HostSkinning)
     Bind.Position = LVec3F{0.0f, 1.0f, 0.0f};
     Bind.Normal = glm::normalize(LVec3F{1.0f, 1.0f, 0.0f});
     Bind.Tangent = LVec4F{1.0f, 0.0f, 0.0f, -1.0f};
+    Bind.Curvature = 0.5f;
 
     /* Half and half between a joint that stays and one that moves two meters along x. */
     TArray<LMat4F> const Skin{maths::identity<LMat4F>, glm::translate(maths::identity<LMat4F>, LVec3F{2.0f, 0.0f, 0.0f})};
@@ -254,6 +255,13 @@ TRIVIAL_TEST_CASE("animation", HostSkinning)
     TEST_LESS(Distance(Out.Position, LVec3F{1.0f, 1.0f, 0.0f}), Epsilon)
     TEST_LESS(Distance(Out.Normal, Bind.Normal), Epsilon)
     TEST_TRUE(Out.Tangent.w == -1.0f)
+    TEST_LESS(std::abs(Out.Curvature - 0.5f), Epsilon)
+
+    /* A surface that is twice as large bends half as much. */
+    TArray<LMat4F> const Grow{glm::scale(maths::identity<LMat4F>, LVec3F{2.0f})};
+    Jafg::LSkinInfluence const Only{.Joints = {0, 0, 0, 0}, .Weights = {1.0f, 0.0f, 0.0f, 0.0f}};
+    Jafg::SkinVertices(std::span{&Bind, 1}, std::span{&Only, 1}, Grow, &Out);
+    TEST_LESS(std::abs(Out.Curvature - 0.25f), Epsilon)
 
     /* Normals stay perpendicular to the surface under non-uniform scale (the inverse transpose, not the matrix). */
     TArray<LMat4F> const Stretch{glm::scale(maths::identity<LMat4F>, LVec3F{2.0f, 1.0f, 1.0f})};

@@ -62,6 +62,12 @@ struct LStaticMesh final
         LVec3F Normal;
         LVec2F TexCoord;
         LVec4F Tangent;
+        //#
+        //# How much the surface bends around the vertex (in 1 / mesh units, so 1 / R on a sphere of radius R): The
+        //# mean absolute normal curvature along the edges of the vertex. Zero on flat and flat shaded surfaces.
+        //# Computed by #ComputeVertexCurvature when the mesh is loaded. Subsurface scattering wraps the light by it.
+        //#
+        f32 Curvature;
 
         NODISCARD static std::array<vk::VertexInputBindingDescription, 1> const& binding_descriptions() noexcept
         {
@@ -73,7 +79,7 @@ struct LStaticMesh final
             return Desc;
         }
 
-        NODISCARD static std::array<vk::VertexInputAttributeDescription, 4> const& attribute_descriptions() noexcept
+        NODISCARD static std::array<vk::VertexInputAttributeDescription, 5> const& attribute_descriptions() noexcept
         {
             static std::array Desc{
                 vk::VertexInputAttributeDescription{
@@ -88,13 +94,17 @@ struct LStaticMesh final
                 vk::VertexInputAttributeDescription{
                     .location = 3, .binding = 0, .format = vk::Format::eR32G32B32A32Sfloat, .offset = offsetof(LStaticMesh::Vertex, Tangent)
                     },
+                vk::VertexInputAttributeDescription{
+                    .location = 4, .binding = 0, .format = vk::Format::eR32Sfloat, .offset = offsetof(LStaticMesh::Vertex, Curvature)
+                    },
                 };
             return Desc;
         }
 
         FORCEINLINE constexpr bool operator==(Vertex const& V) const noexcept
         {
-            return this->Position == V.Position && this->Normal == V.Normal && this->TexCoord == V.TexCoord && this->Tangent == V.Tangent;
+            return this->Position == V.Position && this->Normal == V.Normal && this->TexCoord == V.TexCoord && this->Tangent == V.Tangent
+                && this->Curvature == V.Curvature;
         }
     };
     static_assert(rhi::vertex_input<Vertex>);
@@ -103,6 +113,8 @@ struct LStaticMesh final
     {
         TArray<Vertex> Vertices;
         TArray<u32> Indices;
+        //# Of its glTF material. Of the custom property "materials" of the mesh (a name per primitive) if the file has no materials.
+        LString MaterialName;
     };
 
     struct HostMesh final
@@ -291,6 +303,26 @@ ENGINE_API void DrawWithPbrMaterial(LActorRenderInfo const& Info, LPbrDrawPlan c
 ENGINE_API void RecordMeshDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet);
 //# The center of the bounds in mesh space in the world.
 NODISCARD ENGINE_API LWorldVec3 GetWorldCenter(LWorldAabb3 const& Aabb, LWorldTrans const& Transform) noexcept;
+
+//# The vertices and the triangles (a list) of one primitive. @see #ComputeVertexCurvature
+struct LCurvaturePrimitive final
+{
+    std::span<LStaticMesh::Vertex> Vertices;
+    std::span<u32 const> Indices;
+};
+//#
+//# Sets #LStaticMesh::Vertex::Curvature of all vertices of the primitives, which share one space. Each edge of a
+//# triangle bends by dot(n1 - n0, p1 - p0) / |p1 - p0|^2, the curvature of the circle through both ends along their
+//# normals (exactly 1 / R on a sphere). A vertex gets the ratio of the sums of the absolute bends and the squared
+//# lengths of its edges, which favors the long edges over the noisy short ones, smoothed with its neighbors.
+//#
+//# Imported meshes split their vertices along UVs (and between primitives). Vertices at the same position with
+//# about the same normal are one vertex here, so that the curvature is continuous across these seams. Vertices with
+//# other normals at the same position (hard edges) stay apart: Flat shaded faces get no curvature from the edge.
+//#
+//# Compiled with optimizations in every configuration (see Engine/CMakeLists.txt).
+//#
+ENGINE_API void ComputeVertexCurvature(std::span<LCurvaturePrimitive const> Primitives);
 
 template<> ENGINE_API Detail::LNodeFactoryBase GetEditorNode<LStaticMeshRef>(TEditorNodeCreateInfo<LStaticMeshRef> const& Info) noexcept;
 

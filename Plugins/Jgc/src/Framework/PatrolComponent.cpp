@@ -21,9 +21,6 @@ void Jgc::APatrolComponent::ParentTick(f32 Dt)
     }
     if (this->Waypoints.empty())
     {
-        LOG_WARNING(LogPatrol, "[{}]: No waypoints set."
-            , this->GetNameAsString()
-            )
         return;
     }
     this->Target %= this->Waypoints.size();

@@ -13,6 +13,7 @@
 #include "Jgc/Framework/CharacterAnimationComponent.h"
 #include "Jgc/Framework/CameraBoomComponent.h"
 #include "Jgc/Framework/HumanoidShapeComponent.h"
+#include "Jgc/Framework/HumanoidAppearanceComponent.h"
 #include "Jgc/Framework/PatrolComponent.h"
 
 Jafg::ASkeletalMeshComponent* Jgc::EquipHumanoidBody(Jafg::AActor& Character, LHumanoidBodyInfo const& Info /* = {} */)
@@ -46,6 +47,15 @@ Jafg::ASkeletalMeshComponent* Jgc::EquipHumanoidBody(Jafg::AActor& Character, LH
     Character.EmplaceComponent<ACharacterAnimationComponent>();
     /* The proportions of the body (e.g., changed at a customization station). */
     Character.EmplaceComponent<AHumanoidShapeComponent>();
+    /* The skin, the hair and the eyes (e.g., changed at a customization station). */
+    Character.EmplaceComponent<AHumanoidAppearanceComponent>([&](AHumanoidAppearanceComponent& Comp)
+    {
+        Comp.SkinMaterial = LString{Info.PbrMaterial};
+        Comp.HairMaterial = LString{Info.HairMaterial};
+        Comp.HairFile = LString{Info.HairFile};
+        Comp.EyeMaterial = LString{Info.EyeMaterial};
+        Comp.EyePrimitives = {LString{Info.LeftEyePrimitive}, LString{Info.RightEyePrimitive}};
+    });
 
     /* The movement drives the first eye directly below the root (see #ACharacterMovementComponent::GetHeadEye). */
     Jafg::AEyeComponent* Head{};
@@ -76,6 +86,19 @@ Jafg::ASkeletalMeshComponent* Jgc::EquipHumanoidBody(Jafg::AActor& Character, LH
     }
 
     return &Body;
+}
+
+std::optional<LWorldVec3> Jgc::FindHumanoidHeadCenter(Jafg::ASkeletalMeshComponent const& Body) noexcept
+{
+    std::optional<u32> const Joint{Body.FindJoint(HumanoidHeadJoint)};
+    if (!Joint)
+    {
+        return std::nullopt;
+    }
+    /* About half the height of a head, up in the space of the body, which a reshaped head scales. */
+    LWorldTrans const Head{Body.GetJointWorldTransform(*Joint)};
+    LWorldTrans const Space{Body.GetWorldTransformSlow()};
+    return Head.t + LWorldVec3{Space.r * maths::up_vector<LVec3F>} * static_cast<LWorldReal>(0.1f * maths::max(Head.s.y, 0.0f));
 }
 
 Jafg::AActor& Jgc::SpawnPatrollingHumanoid(Jafg::LWorld& World, TArray<LWorldVec3> Waypoints, LHumanoidBodyInfo const& Info /* = {} */)

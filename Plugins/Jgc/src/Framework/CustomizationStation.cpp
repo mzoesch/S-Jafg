@@ -29,6 +29,7 @@ void Jgc::ACustomizationStationComponent::OnGarbage(Jafg::EJxxRecordTearDownReas
     this->Occupant = nullptr;
     this->StationAvatar = nullptr;
     this->OriginalShape.reset();
+    this->OriginalAppearance.reset();
 
     Super::OnGarbage(Reason);
 }
@@ -61,6 +62,12 @@ Jgc::AHumanoidShapeComponent* Jgc::ACustomizationStationComponent::GetOccupantSh
 {
     Jafg::AAvatarComponent* const Avatar{this->GetOccupant()};
     return Avatar && Avatar->IsOwningActorValid() ? Avatar->GetOwningActor().GetComponent<AHumanoidShapeComponent>() : nullptr;
+}
+
+Jgc::AHumanoidAppearanceComponent* Jgc::ACustomizationStationComponent::GetOccupantAppearance() const noexcept
+{
+    Jafg::AAvatarComponent* const Avatar{this->GetOccupant()};
+    return Avatar && Avatar->IsOwningActorValid() ? Avatar->GetOwningActor().GetComponent<AHumanoidAppearanceComponent>() : nullptr;
 }
 
 bool Jgc::ACustomizationStationComponent::Enter(Jafg::AAvatarComponent& NewOccupant)
@@ -96,6 +103,10 @@ bool Jgc::ACustomizationStationComponent::Enter(Jafg::AAvatarComponent& NewOccup
     this->Occupant = &NewOccupant;
     this->StationAvatar = Avatar;
     this->OriginalShape = Shape->GetShape();
+    if (auto const* Appearance{Actor.GetComponent<AHumanoidAppearanceComponent>()})
+    {
+        this->OriginalAppearance = Appearance->GetAppearance();
+    }
 
     /* In the center, facing forward. Slightly above the platform, so that it lands on it. */
     LWorldVec3 const Location{this->GetStandLocation() + maths::up_vector<LWorldVec3> * 0.01_r};
@@ -131,6 +142,7 @@ void Jgc::ACustomizationStationComponent::Leave(bool bApply)
     Jafg::AAvatarComponent* const OldOccupant{this->GetOccupant()};
     this->Occupant = nullptr;
     std::optional<LHumanoidShape> const Original{std::exchange(this->OriginalShape, std::nullopt)};
+    std::optional<LHumanoidAppearance> const OriginalAppearance{std::exchange(this->OriginalAppearance, std::nullopt)};
     Jafg::AAvatarComponent* const Avatar{std::exchange(this->StationAvatar, nullptr)};
     if (!OldOccupant)
     {
@@ -146,6 +158,13 @@ void Jgc::ACustomizationStationComponent::Leave(bool bApply)
         if (auto* Shape{Actor.GetComponent<AHumanoidShapeComponent>()})
         {
             Shape->SetShape(*Original);
+        }
+    }
+    if (!bApply && OriginalAppearance)
+    {
+        if (auto* Appearance{Actor.GetComponent<AHumanoidAppearanceComponent>()})
+        {
+            Appearance->SetAppearance(*OriginalAppearance);
         }
     }
 

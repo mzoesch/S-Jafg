@@ -11,6 +11,11 @@
 void Jafg::ASkeletalMeshComponent::OnGarbage(EJxxRecordTearDownReason Reason)
 {
     this->ReleaseFrameBuffers();
+    /* Generated meshes (e.g., hair) might have no other owner. Their index buffers are still in use. */
+    if (this->Mesh)
+    {
+        this->GetEngine().GetSubsystemChecked<JMeshSubsystem>()->DeferRelease(std::exchange(this->Mesh, nullptr));
+    }
     Super::OnGarbage(Reason);
 }
 
@@ -41,11 +46,17 @@ void Jafg::ASkeletalMeshComponent::SetMesh(LSkeletalMeshRef InMesh)
 
     this->ReleaseFrameBuffers();
     this->Bindings.clear();
+    /* Generated meshes (e.g., hair) might have no other owner. Their index buffers are still in use. */
+    if (this->Mesh)
+    {
+        this->GetEngine().GetSubsystemChecked<JMeshSubsystem>()->DeferRelease(std::exchange(this->Mesh, nullptr));
+    }
     this->Mesh = std::move(InMesh);
     this->bPoseValid = false;
     this->FirstPersonSubset = nullptr;
-    /* They were made for the joints of the previous skeleton. */
+    /* They were made for the joints of the previous skeleton, and for its primitives. */
     this->Proportions.clear();
+    this->PrimitivePbrMaterials.clear();
 
     if (!this->Mesh)
     {
@@ -75,6 +86,31 @@ void Jafg::ASkeletalMeshComponent::SetPbrMaterialInstance(LPbrMaterialInstanceRe
     {
         this->SetMaterialInstance(this->PbrMaterialInstance->Instance);
     }
+}
+
+void Jafg::ASkeletalMeshComponent::SetPrimitivePbrMaterialInstance(u32 Primitive, LPbrMaterialInstanceRef Instance) noexcept
+{
+    if (!this->Mesh || Primitive >= this->Mesh->Primitives.size())
+    {
+        LOG_ERROR(LogAnimation, "[{}]: Cannot set the material of primitive [{}]. The mesh has [{}] primitives."
+            , this->GetNameAsString(), Primitive, this->Mesh ? this->Mesh->Primitives.size() : 0uz)
+        return;
+    }
+    check(!Instance || !!Instance->Instance.get())
+    if (this->PrimitivePbrMaterials.size() <= Primitive)
+    {
+        if (!Instance)
+        {
+            return;
+        }
+        this->PrimitivePbrMaterials.resize(Primitive + 1);
+    }
+    this->PrimitivePbrMaterials[Primitive] = std::move(Instance);
+}
+
+Jafg::LPbrMaterialInstanceRef Jafg::ASkeletalMeshComponent::GetPrimitivePbrMaterialInstance(u32 Primitive) const noexcept
+{
+    return Primitive < this->PrimitivePbrMaterials.size() ? this->PrimitivePbrMaterials[Primitive] : nullptr;
 }
 
 std::size_t Jafg::ASkeletalMeshComponent::AddAnimations(LPluginInfo Namespace, LStringView Path)
@@ -149,6 +185,45 @@ LWorldTrans Jafg::ASkeletalMeshComponent::GetJointWorldTransform(u32 Joint) cons
         };
 }
 
+void Jafg::ASkeletalMeshComponent::SetFollowParentPose(bool bFollow) noexcept
+{
+    this->bFollowParentPose = bFollow;
+    this->UpdatePose(0.0f);
+}
+
+Jafg::ASkeletalMeshComponent const* Jafg::ASkeletalMeshComponent::GetPoseLeader() const noexcept
+{
+    if (!this->bFollowParentPose || !this->Mesh)
+    {
+        return nullptr;
+    }
+    ASceneComponent const* const Parent{this->GetParent()};
+    ASkeletalMeshComponent const* const Leader{Parent ? Parent->As<ASkeletalMeshComponent>() : nullptr};
+    if (!Leader || !Leader->Mesh || !Leader->bPoseValid
+        || Leader->Mesh->Skeleton->GetJointCount() != this->Mesh->Skeleton->GetJointCount())
+    {
+        return nullptr;
+    }
+    return Leader;
+}
+
+std::optional<Jafg::ASkeletalMeshComponent::LPoseSource> Jafg::ASkeletalMeshComponent::GetPoseSource() const noexcept
+{
+    if (!this->Mesh || !this->Mesh->IsOnDevice())
+    {
+        return std::nullopt;
+    }
+    if (ASkeletalMeshComponent const* const Leader{this->GetPoseLeader()})
+    {
+        return LPoseSource{.Owner = Leader, .Model = Leader->ModelPose, .Skin = Leader->SkinMatrices, .Version = Leader->PoseVersion};
+    }
+    if (!this->bPoseValid)
+    {
+        return std::nullopt;
+    }
+    return LPoseSource{.Owner = this, .Model = this->ModelPose, .Skin = this->SkinMatrices, .Version = this->PoseVersion};
+}
+
 void Jafg::ASkeletalMeshComponent::SetFirstPersonJoints(TArray<LString> NamePrefixes)
 {
     this->FirstPersonJoints = std::move(NamePrefixes);
@@ -183,6 +258,13 @@ void Jafg::ASkeletalMeshComponent::UpdatePose(f32 Dt)
 {
     if (!this->Mesh)
     {
+        return;
+    }
+
+    /* Drawn in the pose of the leader of the frame (see #GetPoseSource). Only the bounds follow it here. */
+    if (ASkeletalMeshComponent const* const Leader{this->GetPoseLeader()})
+    {
+        this->Aabb = this->Mesh->ComputePosedAabb(Leader->ModelPose, Leader->SkinMatrices);
         return;
     }
 
@@ -273,6 +355,7 @@ void Jafg::ASkeletalMeshComponent::ReleaseFrameBuffers() noexcept
             Buffers.push_back(std::move(Frame.Vertices));
         }
         Frame.Vertices = {};
+        Frame.SkinnedOwner = nullptr;
         Frame.SkinnedVersion = ~0ull;
     }
     if (!Buffers.empty())
@@ -294,13 +377,15 @@ bool Jafg::ASkeletalMeshComponent::IsSeenFromInside(LActorRenderInfo const& Info
 void Jafg::ASkeletalMeshComponent::GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const
 {
     LWorldTrans const Transform{this->GetWorldTransform(Parent)};
-    if (this->Mesh && this->Mesh->IsOnDevice() && this->bPoseValid)
+    if (std::optional<LPoseSource> const Pose{this->GetPoseSource()})
     {
-        this->SkinForFrame(Gather.Info);
+        this->SkinForFrame(Gather.Info, *Pose);
+        /* The pose of a leader is of this frame. The own bounds might be of the last one. */
+        LWorldAabb3 const Aabb{Pose->Owner == this ? this->Aabb : this->Mesh->ComputePosedAabb(Pose->Model, Pose->Skin)};
         Gather.List.Packets.push_back({
-            .Bounds = this->Aabb.empty() ? maths::identity<LWorldAabb3> : this->Aabb.apply(Transform),
+            .Bounds = Aabb.empty() ? maths::identity<LWorldAabb3> : Aabb.apply(Transform),
             .Transform = Transform,
-            .Center = GetWorldCenter(this->Aabb, Transform),
+            .Center = GetWorldCenter(Aabb, Transform),
             .Component = this,
             });
     }
@@ -311,7 +396,7 @@ void Jafg::ASkeletalMeshComponent::GatherDraws(LDrawGatherInfo const& Gather, LP
 void Jafg::ASkeletalMeshComponent::RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const
 {
     /* The pose cannot change between gathering and recording. */
-    if (this->Mesh && this->Mesh->IsOnDevice() && this->bPoseValid)
+    if (this->GetPoseSource())
     {
         LSkeletalMesh::LSubset const* Subset{};
         bool bDraw{true};
@@ -339,15 +424,15 @@ void Jafg::ASkeletalMeshComponent::RecordCustomDraw(LActorRenderInfo const& Info
 
         if (bDraw)
         {
-            this->DrawSkinned(Info, Subset, Packet.Transform);
+            this->DrawSkinned(Info, Subset, Packet.Transform, Packet.Center);
         }
     }
 }
 
-void Jafg::ASkeletalMeshComponent::SkinForFrame(LRenderInfo const& Info) const
+void Jafg::ASkeletalMeshComponent::SkinForFrame(LRenderInfo const& Info, LPoseSource const& Pose) const
 {
     STAT_FUNCTION()
-    check(this->Mesh && this->bPoseValid)
+    check(this->Mesh)
     check(Info.Frame < this->FrameBuffers.size())
 
     Info.MeshSubsystem.ReleaseDeferred();
@@ -358,72 +443,139 @@ void Jafg::ASkeletalMeshComponent::SkinForFrame(LRenderInfo const& Info) const
      * only once.
      */
     LFrameBuffer& Frame{this->FrameBuffers[Info.Frame]};
+    /* Rigid primitives are drawn from their own vertices (see #DrawSkinned). E.g., hair has nothing to skin. */
+    if (this->Mesh->SkinnedVertexCount == 0)
+    {
+        return;
+    }
     if (!*Frame.Vertices)
     {
         Frame.Vertices = Info.Frontend.Vk_CreateMappedBuffer(vk::BufferCreateInfo{
-            .size = sizeof(LStaticMesh::Vertex) * this->Mesh->VertexCount,
+            .size = sizeof(LStaticMesh::Vertex) * this->Mesh->SkinnedVertexCount,
             .usage = vk::BufferUsageFlagBits::eVertexBuffer,
             .sharingMode = vk::SharingMode::eExclusive,
             });
+        Frame.SkinnedOwner = nullptr;
         Frame.SkinnedVersion = ~0ull;
-        LOG_VERBOSE(LogAnimation, "[{}]: Allocated the skinned vertices of [{}] for frame [{}] ([{}] vertices)."
-            , this->GetNameAsString(), this->Mesh->Path, Info.Frame, this->Mesh->VertexCount)
+        LOG_VERBOSE(LogAnimation, "[{}]: Allocated the skinned vertices of [{}] for frame [{}] ([{}] of [{}] vertices)."
+            , this->GetNameAsString(), this->Mesh->Path, Info.Frame, this->Mesh->SkinnedVertexCount, this->Mesh->VertexCount)
     }
-    if (Frame.SkinnedVersion != this->PoseVersion)
+    if (Frame.SkinnedOwner != Pose.Owner || Frame.SkinnedVersion != Pose.Version)
     {
         STAT_ZONE("Jafg::ASkeletalMeshComponent::Skin")
         auto* const Vertices{static_cast<LStaticMesh::Vertex*>(Frame.Vertices.data())};
         for (auto const& Primitive: this->Mesh->Primitives)
         {
-            SkinVertices(Primitive.Vertices, Primitive.Influences, this->SkinMatrices, Vertices + Primitive.FirstVertex);
+            if (!Primitive.RigidJoint)
+            {
+                SkinVertices(Primitive.Vertices, Primitive.Influences, Pose.Skin, Vertices + Primitive.FirstVertex);
+            }
         }
-        Frame.SkinnedVersion = this->PoseVersion;
+        Frame.SkinnedOwner = Pose.Owner;
+        Frame.SkinnedVersion = Pose.Version;
     }
 }
 
-void Jafg::ASkeletalMeshComponent::DrawSkinned(LActorRenderInfo const& Info, LSkeletalMesh::LSubset const* Subset, LWorldTrans const& Transform) const
+void Jafg::ASkeletalMeshComponent::DrawSkinned(LActorRenderInfo const& Info, LSkeletalMesh::LSubset const* Subset, LWorldTrans const& Transform, LWorldVec3 const& Center) const
 {
     STAT_FUNCTION()
-    check(this->Mesh && this->bPoseValid)
+    check(this->Mesh)
     check(Info.Frame < this->FrameBuffers.size())
 
     LFrameBuffer const& Frame{this->FrameBuffers[Info.Frame]};
-    check(*Frame.Vertices && Frame.SkinnedVersion == this->PoseVersion && "Not skinned for this frame. See SkinForFrame.")
+    check((this->Mesh->SkinnedVertexCount == 0 || (*Frame.Vertices && Frame.SkinnedOwner)) && "Not skinned for this frame. See SkinForFrame.")
 
-    rhi::resource_index_t const PbrIndex{this->PbrMaterialInstance ? this->PbrMaterialInstance->GetBindlessIndex() : rhi::invalid_resource_index};
-    /* Called later in the same draw of the world if translucent. The skinned vertices of the frame stay until then. */
-    auto Draw{[this, Subset, Transform, PbrIndex, Vertices=Frame.Vertices.get_buffer()](LActorRenderInfo const& Info, LMaterialInstance const& Instance)
+    /* Per primitive: The model matrix. Rigid primitives move with the skinning matrix of their joint. */
+    std::optional<LPoseSource> const Pose{this->GetPoseSource()};
+    check(Pose)
+    LMat4F const Model{maths::model(Transform)};
+    TArray<LMat4F> Models(this->Mesh->Primitives.size(), Model);
+    for (auto Idx{0uz}; Idx < this->Mesh->Primitives.size(); ++Idx)
     {
-        BindActorMeshMaterial(Info, Transform, Instance, PbrIndex);
-
-        Info.SetPolygonMode(Info.DefaultPerspectivePolygonMode);
-        Info.CommandBuffer.bindVertexBuffers(0, Vertices, {0});
-        Info.Bound.VertexBuffer = Vertices;
-        for (auto Idx{0uz}; Idx < this->Mesh->Primitives.size(); ++Idx)
+        if (std::optional<u16> const Joint{this->Mesh->Primitives[Idx].RigidJoint})
         {
-            auto const& Primitive{this->Mesh->Primitives[Idx]};
-            vk::Buffer const Indices{Subset ? *Subset->Parts[Idx].Indices : *Primitive.DeviceIndices};
-            u32 const IndexCount{Subset ? Subset->Parts[Idx].IndexCount : static_cast<u32>(Primitive.Indices.size())};
-            if (IndexCount == 0)
-            {
-                continue;
-            }
-            Info.CommandBuffer.bindIndexBuffer(Indices, 0, vk::IndexType::eUint32);
-            Info.Bound.IndexBuffer = Indices;
-            /* Instanced only when drawn into several views at once. */
-            Info.CommandBuffer.drawIndexed(IndexCount, Info.InstanceCount, 0, static_cast<i32>(Primitive.FirstVertex), Info.FirstInstance);
-            STAT_COUNT_DRAW_CALLS(1)
+            check(*Joint < Pose->Skin.size())
+            Models[Idx] = Model * Pose->Skin[*Joint];
         }
-    }};
-
-    auto const& Preferred{GetPreferredMaterialInstance(Info, this->MaterialInstance.get())};
-    if (this->PbrMaterialInstance.get() && this->MaterialInstance.get() == &Preferred)
-    {
-        DrawWithPbrMaterial(Info, *this->PbrMaterialInstance, GetWorldCenter(this->Aabb, Transform), std::move(Draw));
     }
-    else
+
+    /*
+     * The primitives in groups by the pbr material they are drawn with: Those without one of their own with the one of
+     * the component (the first group), each other one with its own.
+     */
+    struct LGroup final
     {
-        /* The preferred material (e.g., of the shadows) might still want to know the pbr material. */
-        Draw(Info, Preferred);
+        LPbrMaterialInstance const* Pbr;
+        //# The material the group is drawn with unless the pass prefers another one.
+        LMaterialInstance const* Owned;
+        TArray<u32> Primitives;
+    };
+    TArray<LGroup> Groups{LGroup{.Pbr = this->PbrMaterialInstance.get(), .Owned = this->MaterialInstance.get()}};
+    for (auto Idx{0uz}; Idx < this->Mesh->Primitives.size(); ++Idx)
+    {
+        LPbrMaterialInstance const* const Own{Idx < this->PrimitivePbrMaterials.size() ? this->PrimitivePbrMaterials[Idx].get() : nullptr};
+        auto It{Own ? algo::find(Groups, Own, &LGroup::Pbr) : Groups.begin()};
+        if (It == Groups.end())
+        {
+            It = Groups.insert(Groups.end(), LGroup{.Pbr = Own, .Owned = Own->Instance.get()});
+        }
+        It->Primitives.push_back(static_cast<u32>(Idx));
+    }
+
+    vk::Buffer const Skinned{*Frame.Vertices ? Frame.Vertices.get_buffer() : vk::Buffer{}};
+    for (LGroup& Group: Groups)
+    {
+        if (Group.Primitives.empty())
+        {
+            continue;
+        }
+
+        rhi::resource_index_t const PbrIndex{Group.Pbr ? Group.Pbr->GetBindlessIndex() : rhi::invalid_resource_index};
+        TArray<LMat4F> GroupModels; GroupModels.reserve(Group.Primitives.size());
+        for (u32 const Idx: Group.Primitives)
+        {
+            GroupModels.push_back(Models[Idx]);
+        }
+
+        /* Called later in the same draw of the world if translucent. The skinned vertices of the frame stay until then. */
+        auto Draw{[this, Subset, Primitives=std::move(Group.Primitives), GroupModels=std::move(GroupModels), PbrIndex, Skinned](LActorRenderInfo const& Info, LMaterialInstance const& Instance)
+        {
+            Info.SetPolygonMode(Info.DefaultPerspectivePolygonMode);
+            for (auto Slot{0uz}; Slot < Primitives.size(); ++Slot)
+            {
+                u32 const Idx{Primitives[Slot]};
+                auto const& Primitive{this->Mesh->Primitives[Idx]};
+                vk::Buffer const Indices{Subset ? *Subset->Parts[Idx].Indices : *Primitive.DeviceIndices};
+                u32 const IndexCount{Subset ? Subset->Parts[Idx].IndexCount : static_cast<u32>(Primitive.Indices.size())};
+                if (IndexCount == 0)
+                {
+                    continue;
+                }
+                /* Binds only what changed. The model is pushed for every primitive. */
+                BindActorMeshMaterial(Info, GroupModels[Slot], Instance, PbrIndex);
+                vk::Buffer const Vertices{Primitive.RigidJoint ? *Primitive.DeviceVertices : Skinned};
+                if (!Info.Bound.bTrack || Info.Bound.VertexBuffer != Vertices)
+                {
+                    Info.CommandBuffer.bindVertexBuffers(0, Vertices, {0});
+                    Info.Bound.VertexBuffer = Vertices;
+                }
+                Info.CommandBuffer.bindIndexBuffer(Indices, 0, vk::IndexType::eUint32);
+                Info.Bound.IndexBuffer = Indices;
+                /* Instanced only when drawn into several views at once. */
+                Info.CommandBuffer.drawIndexed(IndexCount, Info.InstanceCount, 0, static_cast<i32>(Primitive.FirstVertex), Info.FirstInstance);
+                STAT_COUNT_DRAW_CALLS(1)
+            }
+        }};
+
+        auto const& Preferred{GetPreferredMaterialInstance(Info, Group.Owned)};
+        if (Group.Pbr && Group.Owned == &Preferred)
+        {
+            DrawWithPbrMaterial(Info, *Group.Pbr, Center, std::move(Draw));
+        }
+        else
+        {
+            /* The preferred material (e.g., of the shadows) might still want to know the pbr material. */
+            Draw(Info, Preferred);
+        }
     }
 }

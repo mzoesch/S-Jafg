@@ -358,17 +358,30 @@ void Jafg::LWorld::UploadPbrLights(LRenderInfo const& Info, LPbrLightUploadInfo 
     auto& LightSubsystem{*this->GetSubsystemChecked<JLightSubsystem>()};
 
     rhi::object_range<SSBO::BindlessPbrLight> Lights{16, Upload.LightLimit};
-    for (auto* Light: LightSubsystem.GetLights())
+    if (Upload.Lights)
     {
-        check(Light->bCanEverAffectWorld)
-        if (Light->bEnabled && Light->Intensity > 0.0f)
+        for (LLight const& Light: *Upload.Lights)
         {
-            auto& DeviceLight{Lights->emplace_back(::MakeDeviceLight(*Light))};
-            if (Upload.Shadows)
+            if (Light.bEnabled && Light.Intensity > 0.0f && Lights->size() < Upload.LightLimit)
             {
-                auto const Views{Upload.Shadows->FindViews(*Light)};
-                DeviceLight.Shadow = Views.First;
-                DeviceLight.ShadowCount = Views.Count;
+                Lights->emplace_back(::MakeDeviceLight(Light));
+            }
+        }
+    }
+    else
+    {
+        for (auto* Light: LightSubsystem.GetLights())
+        {
+            check(Light->bCanEverAffectWorld)
+            if (Light->bEnabled && Light->Intensity > 0.0f)
+            {
+                auto& DeviceLight{Lights->emplace_back(::MakeDeviceLight(*Light))};
+                if (Upload.Shadows)
+                {
+                    auto const Views{Upload.Shadows->FindViews(*Light)};
+                    DeviceLight.Shadow = Views.First;
+                    DeviceLight.ShadowCount = Views.Count;
+                }
             }
         }
     }
@@ -433,6 +446,7 @@ void Jafg::LWorld::Draw(LRenderInfo const& Info, DrawInfo DrawInfo) const
     ActorInfo.Viewer = DrawInfo.Viewer;
     /* With a preferred material everything is drawn the same way. Nothing is translucent then. */
     ActorInfo.bDeferTranslucent = !DrawInfo.Instance;
+    ActorInfo.bOverlays = DrawInfo.bOverlays;
 
     {
         auto& WorldData{ActorInfo.WorldData};
@@ -459,8 +473,14 @@ void Jafg::LWorld::Draw(LRenderInfo const& Info, DrawInfo DrawInfo) const
         WorldData.IblSpecularMaxLod = this->IblSpecularMaxLod;
         WorldData.IblDiffuseIntensity = this->IblDiffuseIntensity;
         WorldData.IblSpecularIntensity = this->IblSpecularIntensity;
+        WorldData.ReflectionFadeStart = this->ReflectionFadeStart;
+        WorldData.ReflectionFadeEnd = this->ReflectionFadeEnd;
 
         WorldData.AmbientOcclusionTexture = DrawInfo.AmbientOcclusionTexture;
+        WorldData.ReflectionTexture = DrawInfo.ReflectionTexture;
+        WorldData.IrradianceTexture = DrawInfo.IrradianceTexture;
+        WorldData.ReflectionDistanceTexture = DrawInfo.ReflectionDistanceTexture;
+        WorldData.ReflectionCenter = LVec3F{DrawInfo.ReflectionCenter};
         WorldData.SceneColorTexture = DrawInfo.Translucency ? DrawInfo.Translucency->SceneColorTexture : rhi::invalid_resource_index;
         WorldData.SceneThicknessTexture = DrawInfo.Translucency ? DrawInfo.Translucency->SceneThicknessTexture : rhi::invalid_resource_index;
 

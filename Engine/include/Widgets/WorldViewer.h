@@ -6,6 +6,7 @@
 #include "Framework/Lackey.h"
 #include "Rhi/RenderTarget.h"
 #include "Rhi/Shadow.h"
+#include "Rhi/ReflectionProbe.h"
 #include "Rhi/Light.h"
 #include "Framework/ActorComponentForward.h"
 #include "Framework/Surface.h"
@@ -199,6 +200,11 @@ private:
     bool bAmbientOcclusion{ true };
     //# Whether the ambient occlusion has been drawn for the frame that is currently recorded.
     bool bAmbientOcclusionDrawn{};
+    //# Around the eye, for the reflections. @see LReflectionProbe
+    LReflectionProbe ReflectionProbe;
+    bool bReflectionProbe{ true };
+    //# Whether a face of it is drawn in the frame that is currently recorded.
+    bool bReflectionProbeDrawn{};
     //# Stays the same for our whole lifetime, even if the render target gets recreated.
     rhi::resource_index_t AmbientOcclusionBindlessIndex{ rhi::invalid_resource_index };
     LMaterialInstanceRef SceneDepthMaterialInstance;
@@ -218,6 +224,8 @@ private:
         ShadowsPass,
         //# The scene depth, the ambient occlusion and its blur.
         AmbientOcclusionPass,
+        //# A face of the reflection probe, and its maps once all faces are new.
+        ReflectionProbePass,
 
         WorkerPassCount,
     };

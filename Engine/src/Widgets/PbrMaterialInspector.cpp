@@ -143,6 +143,30 @@ NODISCARD Detail::LNodeFactoryBase MakeParameterRow(LViewport& Viewport, TPbrPar
     ];
 }
 
+//# The rows of the values for the shader of the underlying material, one per value.
+NODISCARD Detail::LNodeFactoryBase MakeShaderParameterRows(LViewport& Viewport
+    , std::array<f32, LPbrMaterialParameters::ShaderParameterCount>& Fields
+    , std::array<f32, LPbrMaterialParameters::ShaderParameterCount> const& Defaults
+    )
+{
+    auto const& Info{LPbrMaterialParameters::ShaderParameterInfo};
+    LString const Tooltip{MakeTooltip(Info)};
+    auto const MakeRow{[&](std::size_t const Idx)
+    {
+        auto CreateInfo{MakeInfo(Viewport, algo::sprintf("Shader Parameter {}", Idx), Tooltip, Fields[Idx], Defaults[Idx]
+            , MakeBound(Info.GetMin()), MakeBound(Info.Max))};
+        CreateInfo.SoftMin = MakeBound(Info.NormMin);
+        CreateInfo.SoftMax = MakeBound(Info.NormMax);
+        return GetEditorNode<f32>(CreateInfo);
+    }};
+    Detail::LNodeFactoryBase Rows{MakeRow(0)};
+    for (auto Idx{1uz}; Idx < Fields.size(); ++Idx)
+    {
+        (void)(Rows + MakeRow(Idx));
+    }
+    return Rows;
+}
+
 //# A row of a single bit of the flags.
 NODISCARD Detail::LNodeFactoryBase MakeFlagRow(LViewport& Viewport, LString Name, LString Tooltip, EPbrMaterialFlags& Flags, EPbrMaterialBits Bit, EPbrMaterialFlags Default)
 {
@@ -635,6 +659,14 @@ void Jafg::WPbrMaterialInspector::Rebuild()
             + JAFG_PBR_TEXTURE_ROW(ThinFilm, "Thin Film Map", "r: thin_film_weight. g: thin_film_thickness.")
             + JAFG_PBR_TEXTURE_ROW(Subsurface, "Subsurface Map", "rgb: subsurface_color. a: subsurface_weight.")
             + JAFG_PBR_TEXTURE_ROW(CoatNormal, "Coat Normal Map", "geometry_coat_normal in tangent space. Same standard as the normal map.")
+            + JAFG_PBR_TEXTURE_ROW(Shader0, "Shader Map 0", "Linear data for the shader of the base material, which documents what it holds. Not used by Materials/Pbr.")
+            + JAFG_PBR_TEXTURE_ROW(Shader1, "Shader Map 1", "Linear data for the shader of the base material, which documents what it holds. Not used by Materials/Pbr.")
+            + JAFG_PBR_TEXTURE_ROW(Shader2, "Shader Map 2", "Linear data for the shader of the base material, which documents what it holds. Not used by Materials/Pbr.")
+            + JAFG_PBR_TEXTURE_ROW(Shader3, "Shader Map 3", "Linear data for the shader of the base material, which documents what it holds. Not used by Materials/Pbr.")
+        ]
+        + NewNode(Viewport).Class<WEditorCategorySeparator>(LString{"Shader"})
+        [
+            MakeShaderParameterRows(Viewport, E.ShaderParameters, T.ShaderParameters)
         ]
         + NewNode(Viewport).Class<WEditorCategorySeparator>(LString{"Sampling"})
         [
@@ -646,6 +678,7 @@ void Jafg::WPbrMaterialInspector::Rebuild()
         [
             MakeFlagRow(Viewport, "Alpha Mask", "Discard where the coverage (geometry_opacity times the alpha of the base color map) is below the alpha cutoff.", E.Flags, EPbrMaterialBits::AlphaMask, T.Flags)
             + MakeFlagRow(Viewport, "Alpha Blend", "Blend by the coverage (geometry_opacity times the alpha of the base color map), even if geometry_opacity is one.", E.Flags, EPbrMaterialBits::AlphaBlend, T.Flags)
+            + MakeFlagRow(Viewport, "Alpha From Shader 0", "The coverage comes from the alpha of the first shader map instead of the base color map.", E.Flags, EPbrMaterialBits::AlphaFromShader0, T.Flags)
             + MakeFlagRow(Viewport, "Double Sided", "Draw both faces. Back faces are shaded with flipped normals. Implied by geometry_thin_walled.", E.Flags, EPbrMaterialBits::DoubleSided, T.Flags)
             + MakeFlagRow(Viewport, "DirectX Normals", "The normal maps use the DirectX standard (Y flipped).", E.Flags, EPbrMaterialBits::DirectXNormals, T.Flags)
         ]

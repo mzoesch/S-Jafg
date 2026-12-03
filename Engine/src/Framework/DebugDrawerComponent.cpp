@@ -73,6 +73,10 @@ void Jafg::ADebugDrawerComponent::GatherDraws(LDrawGatherInfo const& Gather, LPa
 void Jafg::ADebugDrawerComponent::RecordCustomDraw(LActorRenderInfo const& Info, LDrawPacket const& Packet) const
 {
     Super::RecordCustomDraw(Info, Packet);
+    if (!Info.bOverlays)
+    {
+        return;
+    }
     if (Info.PreferredMaterial)
     {
         /* We are no perspective mesh. Therefore, we cannot use this material. */
