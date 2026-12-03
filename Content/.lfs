@@ -1,46 +1,42 @@
-Fonts/NotoSans-Italic-VariableFont_wdth,wght.ttf
-Fonts/NotoSans-VariableFont_wdth,wght.ttf
-Models/Editor/Gizmo.blend
-Models/Editor/GizmoPlaneXY.glb
-Models/Editor/GizmoPlaneXZ.glb
-Models/Editor/GizmoPlaneYZ.glb
-Models/Editor/GizmoRotatorP.glb
-Models/Editor/GizmoRotatorR.glb
-Models/Editor/GizmoRotatorY.glb
-Models/Editor/GizmoScaleX.glb
-Models/Editor/GizmoScaleX-var.glb
-Models/Editor/GizmoScaleY.glb
-Models/Editor/GizmoScaleY-var.glb
-Models/Editor/GizmoScaleZ.glb
-Models/Editor/GizmoScaleZ-var.glb
-Models/Editor/GizmoTranslateX.glb
-Models/Editor/GizmoTranslateX-var.glb
-Models/Editor/GizmoTranslateY.glb
-Models/Editor/GizmoTranslateY-var.glb
-Models/Editor/GizmoTranslateZ.glb
-Models/Editor/GizmoTranslateZ-var.glb
-Textures/Editor/DirectionalLight.png
-Textures/Editor/DirectionalLight.xcf
-Textures/Editor/GroundGrid_8M.pbr.json
-Textures/Editor/GroundGrid_8M.png
-Textures/Editor/GroundGrid_8M.view.json
-Textures/Editor/ObjectGrid_1M.pbr.json
-Textures/Editor/ObjectGrid_1M.png
-Textures/Editor/ObjectGrid_1M.view.json
-Textures/Editor/PointLight.png
-Textures/Editor/RectLight.png
-Textures/Editor/RectLight.xcf
-Textures/Editor/SpotLight.png
-Textures/Editor/SpotLight.xcf
-Textures/Skies/Debug/NX.png
-Textures/Skies/Debug/NY.png
-Textures/Skies/Debug/NZ.png
-Textures/Skies/Debug/PX.png
-Textures/Skies/Debug/PY.png
-Textures/Skies/Debug/PZ.png
-Textures/Skies/LearnOpenGl/NX.png
-Textures/Skies/LearnOpenGl/NY.png
-Textures/Skies/LearnOpenGl/NZ.png
-Textures/Skies/LearnOpenGl/PX.png
-Textures/Skies/LearnOpenGl/PY.png
-Textures/Skies/LearnOpenGl/PZ.png
+4bf7b366af79c434984d67eae3967e9cd7a2f51c196101c43f21a7e21e608844  Fonts/NotoSans-Italic-VariableFont_wdth,wght.ttf
+7b8cac46a1c86d2533a616b1fcf4e1926b8e39bda69034508b0df96791f56d97  Fonts/NotoSans-VariableFont_wdth,wght.ttf
+f806bce5afa589a34d17a67ba8f88c2abcb3a57a3e3cec455f239479efd42dfc  Models/Editor/GizmoPlaneXY.glb
+0e6fa1dddb70529864adf419f46c9d153cf9786073b24b9655731adeb1146a37  Models/Editor/GizmoPlaneXZ.glb
+62d82d3a4286f9c42e66667cad97ff55b7a73c2a6497e1d6c4f8cd937f3aeb66  Models/Editor/GizmoPlaneYZ.glb
+f1283ca88a6bed9aa17ce8cc30a7cd325f41e98e7767a489ed94569b16ed3c9e  Models/Editor/GizmoRotatorP.glb
+6fba17d74172165b4c0b63ad49bad3fcd3c9dce17f7f17fd078025e3a5178e54  Models/Editor/GizmoRotatorR.glb
+f76910e70d40445645966348306fe971f3c79ce0df91d9d7503536eaec689f1d  Models/Editor/GizmoRotatorY.glb
+021a77a41fe413cb5b3252be2d89bf06de36708e8238e3cc57525dfde606ef83  Models/Editor/GizmoScaleX.glb
+ef514c035f9f13e8d80ee01e48ff7b424cc974b78d0e4136a7fd27b2da97c65d  Models/Editor/GizmoScaleX-var.glb
+ab5088e9bdd7bf55190838fe31fb77dd4728fb64386d905445c87dac57798acc  Models/Editor/GizmoScaleY.glb
+fbdf13d3106ffd57d5f1a561e4793226a60e536818cc11be16350598f62a995d  Models/Editor/GizmoScaleY-var.glb
+06f45aa348482fc9bff61d4b58c337b8aab11855548227eddfc36f1289bc93c0  Models/Editor/GizmoScaleZ.glb
+2b6dfc8a3aebc8a433b30de3b873c3c229ea6cd9f809616b4b5ccc19eedc8863  Models/Editor/GizmoScaleZ-var.glb
+2da281e97d1b1aafd3cf11fc7873e16957827d40d92c23638a39c49e88aaefdd  Models/Editor/GizmoTranslateX.glb
+9e8e360a225ed0eefb5473ebe7d5de20fe1b45aa87c6e56bea5401197ab4934d  Models/Editor/GizmoTranslateX-var.glb
+eaa57d6bd20e48554d929729cc3141a570eecc55c21b5f835264a22553f8f43d  Models/Editor/GizmoTranslateY.glb
+302e22fab156dbbba24e6d05a2a85cc367e06915857c7eb4763c03228a54fb90  Models/Editor/GizmoTranslateY-var.glb
+bd4f3fb3869326592f4eaff4290d0ee53b97b023ca73779337e06295cd9bdc90  Models/Editor/GizmoTranslateZ.glb
+11c876c21cd0353fcce6190784c306472da79bfd37d6a34c7695f9002e3e9100  Models/Editor/GizmoTranslateZ-var.glb
+9a82aa537faf827ddf80d0025b395ac873c66550b17862252ff56d2ca613fa23  Textures/Editor/DirectionalLight.png
+406c460938ae5c8021d2cf303c15b69f955eb5bab045caecb4c43b670eb3b4a8  Textures/Editor/GroundGrid_8M.pbr.json
+a3cfc793269ae03e4da40e9d464d2faae370271f528aa09303e557b33d13682e  Textures/Editor/GroundGrid_8M.png
+df0bc6fa7d317bb1e7050dfd6d31f54b1f411b07556cdbf76a78a7ca88d3264a  Textures/Editor/GroundGrid_8M.view.json
+d8f67bd55b9d4ba4e45b9e0d117a452425de94e2d0951bfb6762b6e4731329db  Textures/Editor/ObjectGrid_1M.pbr.json
+a7de55d2da40e3494bc9ef14cce93d180e50f7ab6b56f87f126e016307fae18f  Textures/Editor/ObjectGrid_1M.png
+df0bc6fa7d317bb1e7050dfd6d31f54b1f411b07556cdbf76a78a7ca88d3264a  Textures/Editor/ObjectGrid_1M.view.json
+b45df40f37526e9cf39afd64bb711ff56bc4df52a23c5dd9c30788e4c4d87743  Textures/Editor/PointLight.png
+da2c9c6a0c0d9c40698421f5fa9c8df9854b7415825c3e9b3a68bcdb5c89743f  Textures/Editor/RectLight.png
+9da4bafb9396769b11d1a743836d92539f6ddab96f8baae66c3be4bb95e16587  Textures/Editor/SpotLight.png
+5c4532b5d2d05b43f31b77775eca034c3db610f562e3905d341c2a4dfdd93e33  Textures/Skies/Debug/NX.png
+0557be0ce9ca8ae873d43942d7a6ccb6a9a4a1af955cb6e0730cd98b453faa64  Textures/Skies/Debug/NY.png
+fd8d8655c5c82024ed6e7399fd5f21461af0c3b4c3c694efc3f33d03952154cd  Textures/Skies/Debug/NZ.png
+047b66bf85176a187661246c98840645b6198f25243f995140a15171962af6ca  Textures/Skies/Debug/PX.png
+44dbcefdcaa1ba2ec70e3dceed3821d45adaf6c3dbb5fd7b4e73efe4fd81449c  Textures/Skies/Debug/PY.png
+cff1f16b0d2a09975d8ca80a16bf78ad21b7940e29d0ef7b38b11df508609dfe  Textures/Skies/Debug/PZ.png
+62b06f939aff197fd0a1b20cfc9058f3f6f111ef236415ad257d750613342c61  Textures/Skies/LearnOpenGl/NX.png
+0fa1056d158817a630a2e9694fa5ec29cff2691dfa3d4a512af1be0498b30cc0  Textures/Skies/LearnOpenGl/NY.png
+cb88b8542659e03da9d78f46e14e2377e4a9ab350845493adf5dbb884386d241  Textures/Skies/LearnOpenGl/NZ.png
+bd3864b94ccf5405461c4a21b32d0b00b8cc65d7c3a89664f01138ee91523bc8  Textures/Skies/LearnOpenGl/PX.png
+fa48c31a29dde55a8b8cc7f204efd15de19f6cd196189ea99b5a26e80cfb0db7  Textures/Skies/LearnOpenGl/PY.png
+12d8920bf778d3a320e4bd8f0f533e40b6ff8927ccc5b2522b0c5018368d9439  Textures/Skies/LearnOpenGl/PZ.png

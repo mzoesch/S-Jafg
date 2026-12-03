@@ -155,105 +155,223 @@ function(jafg_hint_debug_symbols p_debug_symbols)
 endfunction()
 
 #
-# A function that allow pulling content from an arbitrary file server that provides a manifest, as specified
-# in Programs/GenerateManifest.sh.
+# Downloads p_url to p_file through p_part and checks that the result hashes to p_hash. p_part must be on the same
+# file system as p_file, so that the final rename is atomic and an interrupted download never leaves a broken file.
+# p_result is OK, UNAVAILABLE (the server did not deliver it; p_detail says why) or CORRUPT (the content does not
+# match p_hash).
+#
+function(_jafg_lfs_download p_url p_hash p_part p_file p_result p_detail)
+    message(STATUS "Downloading [${p_url}] to [${p_file}] ...")
+    file(DOWNLOAD "${p_url}" "${p_part}" SHOW_PROGRESS STATUS _status LOG _log)
+    list(GET _status 0 _code)
+    if(NOT _code EQUAL 0)
+        file(REMOVE "${p_part}")
+        list(GET _status 1 _detail)
+        string(REGEX MATCHALL "HTTP/[0-9.]+ [0-9]+" _responses "${_log}")
+        if(_responses)
+            list(GET _responses -1 _response)
+            string(REGEX REPLACE "^HTTP/[0-9.]+ " "HTTP " _detail "${_response}")
+        endif()
+        set(${p_result} "UNAVAILABLE" PARENT_SCOPE)
+        set(${p_detail} "${_detail}" PARENT_SCOPE)
+        return()
+    endif()
+    file(SHA256 "${p_part}" _hash)
+    if(NOT _hash STREQUAL p_hash)
+        file(REMOVE "${p_part}")
+        set(${p_result} "CORRUPT" PARENT_SCOPE)
+        set(${p_detail} "its content hashes to [${_hash}]" PARENT_SCOPE)
+        return()
+    endif()
+    get_filename_component(_dir "${p_file}" DIRECTORY)
+    file(MAKE_DIRECTORY "${_dir}")
+    file(RENAME "${p_part}" "${p_file}")
+    set(${p_result} "OK" PARENT_SCOPE)
+    set(${p_detail} "" PARENT_SCOPE)
+endfunction()
+
+#
+# Whether the remote object store has p_url. Fetches a single byte.
+#
+function(_jafg_lfs_remote_has p_url p_out)
+    file(DOWNLOAD "${p_url}" STATUS _status RANGE_START 0 RANGE_END 0 TIMEOUT 15)
+    list(GET _status 0 _code)
+    if(_code EQUAL 0)
+        set(${p_out} TRUE PARENT_SCOPE)
+    else()
+        set(${p_out} FALSE PARENT_SCOPE)
+    endif()
+endfunction()
+
+#
+# Syncs the content files listed in <p_local_content_root>/.lfs with a remote object store. See
+# Documentation/ContentFiles.md.
+#
+# Each .lfs entry is "<sha256>  <relative path>" (the sha256sum format). The content of an entry is served at
+# <p_remote_content_server>/objects/<sha256>. Objects are named by their hash and never change, so the committed .lfs
+# file pins the exact content of every commit and no remote manifest is needed. The server may prune objects that no
+# recent commit references (Programs/Lfs.sh prune).
+#
+# <p_local_content_root>/.lfs.state remembers the sha256, size and mtime each file had when this function last saw it,
+# and whether this function downloaded that content ("remote") or found it on disk ("local"). A file whose size and
+# mtime still match is not read again (the quick check rsync uses), so a configure with up-to-date content only stats
+# each file and makes no network request.
+#
+# A local file that differs from .lfs is replaced if this function downloaded its content, or if that content is still
+# on the server. Anything else (an asset being edited, or one tracked but not pushed yet) is kept and reported.
+# JAFG_FORCE_CONTENT_UPDATE rehashes every file instead of trusting .lfs.state, and replaces every file that differs.
+#
+# If the server does not deliver an entry (pruned, not pushed yet, or offline), the local file is kept as it is and
+# reported. Only a file without any local version, or a download whose content does not match its hash, fails the
+# configure step.
 #
 function(HandleContentDependencies
     p_local_content_root        # The local target content dir; e.g.: Plugins/MyPlugin/Content
-    p_remote_content_server     # The remote content server URL; e.g.: https://myserver.com/myplugin/v1.0.0
+    p_remote_content_server     # The remote content server URL; e.g.: https://myserver.com/myplugin
     )
-    set(lfs_file_path "${p_local_content_root}/.lfs")
-    if(NOT EXISTS "${lfs_file_path}")
-        message(FATAL_ERROR "[${lfs_file_path}]: No such file.")
-    endif()
-    file(STRINGS "${lfs_file_path}" lfs_content)
+    set(_lfs_file "${p_local_content_root}/.lfs")
+    set(_state_file "${p_local_content_root}/.lfs.state")
+    set(_part_file "${p_local_content_root}/.lfs.part")
+    string(REGEX REPLACE "/+$" "" _objects_url "${p_remote_content_server}")
+    set(_objects_url "${_objects_url}/objects")
 
-    if(DEFINED ENV{JAFG_UPGRADE_CONTENT})
-        set(remote_manifest_url "${p_remote_content_server}/manifest")
-        set(remote_manifest_path "${CMAKE_CURRENT_BINARY_DIR}/Content/manifest")
-        message(STATUS "Downloading content manifest from [${remote_manifest_url}] to [${remote_manifest_path}] ...")
-        file(DOWNLOAD
-            "${remote_manifest_url}"
-            "${remote_manifest_path}"
-            SHOW_PROGRESS
-            STATUS download_status
-            )
-        list(GET download_status 0 download_result)
-        if(NOT download_result EQUAL 0)
-            message(FATAL_ERROR "Failed to download content manifest from [${remote_manifest_url}].")
-        endif()
-        file(STRINGS "${remote_manifest_path}" remote_manifest_files)
-        foreach(line IN LISTS remote_manifest_files)
-            message(VERBOSE "REMOTE: ${line}")
+    if(NOT EXISTS "${_lfs_file}")
+        message(FATAL_ERROR "[${_lfs_file}]: No such file.")
+    endif()
+    # A pull or checkout that changes the .lfs file reruns the configure step, and with it this sync.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_lfs_file}")
+
+    set(_force FALSE)
+    if(DEFINED ENV{JAFG_FORCE_CONTENT_UPDATE})
+        set(_force TRUE)
+    endif()
+
+    # _lfs_state:<path> = <sha256>;<size>;<mtime>;<remote|local>
+    if(EXISTS "${_state_file}")
+        file(STRINGS "${_state_file}" _state_lines)
+        foreach(_line IN LISTS _state_lines)
+            if(_line MATCHES "^([0-9a-f]+) ([0-9]+) ([0-9.]+) (remote|local) (.+)$")
+                set("_lfs_state:${CMAKE_MATCH_5}" "${CMAKE_MATCH_1};${CMAKE_MATCH_2};${CMAKE_MATCH_3};${CMAKE_MATCH_4}")
+            endif()
         endforeach()
     endif()
 
-    function(jafg_get_manifest_hash OUT_HASH FILE_PATH)
-        set(${OUT_HASH} "NONE" PARENT_SCOPE)
-        if(NOT DEFINED remote_manifest_files)
-            message(FATAL_ERROR "remote_manifest_files is not defined.")
+    set(_new_state "")
+    set(_num_entries 0)
+    set(_num_downloaded 0)
+    set(_num_kept 0)
+    set(_num_unavailable 0)
+    file(STRINGS "${_lfs_file}" _lfs_lines)
+    foreach(_line IN LISTS _lfs_lines)
+        if(_line MATCHES "^[ \t]*(#.*)?$") # Empty line or comment.
+            continue()
         endif()
-        foreach(line IN LISTS remote_manifest_files)
-            string(REGEX MATCH "^([^ ]+)[ ]+(.+)$" MATCHED "${line}")
-            if(MATCHED)
-                set(MANIFEST_HASH "${CMAKE_MATCH_1}")
-                set(MANIFEST_PATH "${CMAKE_MATCH_2}")
-                if(MANIFEST_PATH STREQUAL "${FILE_PATH}")
-                    set(${OUT_HASH} "${MANIFEST_HASH}" PARENT_SCOPE)
-                    return()
-                endif()
+        set(_hash "")
+        set(_path "${_line}")
+        if(_line MATCHES "^([0-9a-f]+)[ \t]+(.+)$")
+            set(_hash "${CMAKE_MATCH_1}")
+            set(_path "${CMAKE_MATCH_2}")
+            string(LENGTH "${_hash}" _hash_length)
+            if(NOT _hash_length EQUAL 64)
+                message(FATAL_ERROR "[${_lfs_file}]: Invalid sha256 in line [${_line}].")
             endif()
-        endforeach()
-    endfunction()
+        endif()
+        if((NOT _path MATCHES "^[A-Za-z0-9/.,_-]+$") OR (_path MATCHES "^/") OR (_path MATCHES "(^|/)\\.\\.(/|$)"))
+            message(FATAL_ERROR "[${_lfs_file}]: Invalid line [${_line}]. Paths are relative to the content dir, may not contain [..] and must fully match [A-Za-z0-9/.,_-]+.")
+        endif()
+        math(EXPR _num_entries "${_num_entries} + 1")
+        set(_file "${p_local_content_root}/${_path}")
 
-    foreach(line IN LISTS lfs_content)
-        if(line STREQUAL "") # Empty line
-            continue()
-        endif()
-        if(line MATCHES "^\\s*#.*") # Comment line.
-            continue()
-        endif()
-        if(NOT (line MATCHES "^[a-zA-Z\\d\/\.\,\-\_]+$"))
-            message(FATAL_ERROR "[${lfs_file_path}]: Invalid line [${line}].")
-        endif()
-        set(_content_file "${p_local_content_root}/${line}")
-        set(_content_url "${p_remote_content_server}/${line}")
-        if((NOT EXISTS "${_content_file}") OR DEFINED ENV{JAFG_FORCE_CONTENT_UPDATE})
-            message(STATUS "Downloading [${_content_url}] to [${_content_file}] ...")
-            file(DOWNLOAD
-                "${_content_url}"
-                "${_content_file}"
-                SHOW_PROGRESS
-                STATUS download_status
-                )
-            list(GET download_status 0 download_result)
-            if(NOT download_result EQUAL 0)
-                message(FATAL_ERROR "[${_content_file}]: Failed to download content file from [${_content_url}].")
-            endif()
-        elseif(DEFINED ENV{JAFG_UPGRADE_CONTENT})
-            if(NOT DEFINED remote_manifest_files)
-                message(FATAL_ERROR "remote_manifest_files is not defined.")
-            endif()
-            file(SHA256 "${_content_file}" _hash)
-            file(RELATIVE_PATH _relative_content_file "${p_local_content_root}" "${_content_file}")
-            jafg_get_manifest_hash(_remote_hash "${_relative_content_file}")
-            if(_hash STREQUAL _remote_hash)
-                message(STATUS "[${_relative_content_file}]: Up to date.")
+        if(_hash STREQUAL "")
+            if(NOT EXISTS "${_file}")
+                message(SEND_ERROR "[${_file}]: No such file, and [${_lfs_file}] has no hash to download it by.")
             else()
-                message(STATUS "[${_relative_content_file}]: Outdated. Local(${_hash}) != Remote(${_remote_hash}). Downloading...")
-                file(DOWNLOAD
-                    "${_content_url}"
-                    "${_content_file}"
-                    SHOW_PROGRESS
-                    STATUS download_status
-                    )
-                list(GET download_status 0 download_result)
-                if(NOT download_result EQUAL 0)
-                    message(FATAL_ERROR "[${_relative_content_file}]: Failed to download content file from [${_content_url}].")
+                message(WARNING "[${_file}]: Has no hash in [${_lfs_file}] yet. Run: Programs/Lfs.sh track ${p_local_content_root}")
+            endif()
+            continue()
+        endif()
+
+        set(_exists FALSE)
+        set(_local_hash "")
+        set(_origin "local")
+        if(EXISTS "${_file}")
+            set(_exists TRUE)
+            file(SIZE "${_file}" _size)
+            file(TIMESTAMP "${_file}" _mtime "%s.%f" UTC)
+            set(_state_key "_lfs_state:${_path}")
+            set(_state_hash "")
+            set(_state_origin "")
+            if(DEFINED "${_state_key}")
+                set(_state "${${_state_key}}")
+                list(GET _state 0 _state_hash)
+                list(GET _state 1 _state_size)
+                list(GET _state 2 _state_mtime)
+                list(GET _state 3 _state_origin)
+                if((NOT _force) AND (_state_size STREQUAL _size) AND (_state_mtime STREQUAL _mtime))
+                    set(_local_hash "${_state_hash}")
                 endif()
             endif()
+            if(_local_hash STREQUAL "")
+                file(SHA256 "${_file}" _local_hash)
+            endif()
+            # Still the content this sync downloaded; touching the file does not change that.
+            if((_state_origin STREQUAL "remote") AND (_state_hash STREQUAL _local_hash))
+                set(_origin "remote")
+            endif()
+            if(_local_hash STREQUAL _hash)
+                string(APPEND _new_state "${_hash} ${_size} ${_mtime} ${_origin} ${_path}\n")
+                continue()
+            endif()
+
+            # Replace the file only if nothing is lost by it.
+            set(_replace "${_force}")
+            if((NOT _replace) AND ((_origin STREQUAL "remote") OR (_size EQUAL 0)))
+                set(_replace TRUE)
+            endif()
+            if(NOT _replace)
+                _jafg_lfs_remote_has("${_objects_url}/${_local_hash}" _replace)
+            endif()
+            if(NOT _replace)
+                message(WARNING
+                    "[${_file}]: Differs from [${_lfs_file}] and its content is not on the server, so it is kept. "
+                    "Record it with: Programs/Lfs.sh track ${p_local_content_root} (then push), "
+                    "or discard it with: JAFG_FORCE_CONTENT_UPDATE=1"
+                    )
+                string(APPEND _new_state "${_local_hash} ${_size} ${_mtime} ${_origin} ${_path}\n")
+                math(EXPR _num_kept "${_num_kept} + 1")
+                continue()
+            endif()
+        endif()
+
+        _jafg_lfs_download("${_objects_url}/${_hash}" "${_hash}" "${_part_file}" "${_file}" _result _detail)
+        if(_result STREQUAL "OK")
+            file(SIZE "${_file}" _size)
+            file(TIMESTAMP "${_file}" _mtime "%s.%f" UTC)
+            string(APPEND _new_state "${_hash} ${_size} ${_mtime} remote ${_path}\n")
+            math(EXPR _num_downloaded "${_num_downloaded} + 1")
+        elseif(_result STREQUAL "CORRUPT")
+            message(SEND_ERROR "[${_file}]: Downloaded [${_objects_url}/${_hash}] but ${_detail}. The object on the server is broken; push it again.")
+            if(_exists)
+                string(APPEND _new_state "${_local_hash} ${_size} ${_mtime} ${_origin} ${_path}\n")
+            endif()
+        elseif(_exists)
+            message(WARNING
+                "[${_file}]: The server did not deliver the version [${_lfs_file}] lists (${_detail}), so the local "
+                "version is kept. The object was pruned, not pushed yet, or the server is unreachable."
+                )
+            string(APPEND _new_state "${_local_hash} ${_size} ${_mtime} ${_origin} ${_path}\n")
+            math(EXPR _num_unavailable "${_num_unavailable} + 1")
         else()
-            message(STATUS "[${_content_file}]: Exists; skipped remote sha check.")
+            message(SEND_ERROR
+                "[${_file}]: No such file, and the server did not deliver it (${_detail}). The object was pruned, "
+                "not pushed yet, or the server is unreachable. To configure anyway, skip this content with its "
+                "*_SKIP_CONTENT_INITIALIZATION option."
+                )
+            math(EXPR _num_unavailable "${_num_unavailable} + 1")
         endif()
     endforeach()
+
+    file(WRITE "${_state_file}.tmp" "${_new_state}")
+    file(RENAME "${_state_file}.tmp" "${_state_file}")
+    message(STATUS "[${_lfs_file}]: ${_num_entries} entries, ${_num_downloaded} downloaded, ${_num_kept} kept with local changes, ${_num_unavailable} not on the server.")
 endfunction()
