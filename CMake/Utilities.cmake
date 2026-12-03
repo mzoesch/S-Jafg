@@ -162,7 +162,7 @@ endfunction()
 #
 function(_jafg_lfs_download p_url p_hash p_part p_file p_result p_detail)
     message(STATUS "Downloading [${p_url}] to [${p_file}] ...")
-    file(DOWNLOAD "${p_url}" "${p_part}" SHOW_PROGRESS STATUS _status LOG _log)
+    file(DOWNLOAD "${p_url}" "${p_part}" STATUS _status LOG _log)
     list(GET _status 0 _code)
     if(NOT _code EQUAL 0)
         file(REMOVE "${p_part}")
