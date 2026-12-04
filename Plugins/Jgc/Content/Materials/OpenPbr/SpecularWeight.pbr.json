@@ -1,0 +1,6 @@
+{
+    "description": "specular_weight of 0: Smooth, but without any reflection.",
+    "base_color": [0.1, 0.3, 0.8],
+    "specular_roughness": 0.15,
+    "specular_weight": 0.0
+}

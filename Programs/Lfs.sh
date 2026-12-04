@@ -85,32 +85,55 @@ cmd_status()
     return 0
 }
 
+# Rewrites .lfs with fresh hashes and its entries sorted by path in byte order, so the file is the same on every
+# machine. Comments before the first entry stay on top; any other comment moves with the entry below it. Empty lines
+# between entries and repeated paths are dropped.
 cmd_track()
 {
-    local line actual changed=0 tmp
+    local line hash changed=0 tmp header="" pending="" seen_entry=0
+    local -a records=()
     tmp="$(mktemp)"
     trap 'rm -f "$tmp"' EXIT
     while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
         if ! parse_line "$line"; then
-            echo "${line%$'\r'}"
+            if [ "$seen_entry" -eq 0 ]; then
+                header+="$line"$'\n'
+            elif [[ "$line" =~ ^[[:space:]]*# ]]; then
+                pending+="$line"$'\n'
+            fi
             continue
         fi
+        seen_entry=1
         if [ ! -f "$DIR/$ENTRY_PATH" ]; then
             [ -n "$ENTRY_HASH" ] || die "$DIR/$ENTRY_PATH: No such file."
             echo "$DIR/$ENTRY_PATH: No such file; keeping its hash." >&2
-            printf '%s  %s\n' "$ENTRY_HASH" "$ENTRY_PATH"
-            continue
+            hash="$ENTRY_HASH"
+        else
+            hash="$(hash_of "$DIR/$ENTRY_PATH")"
+            if [ "$hash" != "$ENTRY_HASH" ]; then
+                echo "updated   $ENTRY_PATH" >&2
+                changed=$((changed + 1))
+            fi
         fi
-        actual="$(hash_of "$DIR/$ENTRY_PATH")"
-        if [ "$actual" != "$ENTRY_HASH" ]; then
-            echo "updated   $ENTRY_PATH" >&2
-            changed=$((changed + 1))
+        # <path> TAB <comments above the entry><entry>
+        records+=("$ENTRY_PATH"$'\t'"$pending$hash  $ENTRY_PATH"$'\n')
+        pending=""
+    done < "$LFS"
+    {
+        printf '%s' "$header"
+        if [ "${#records[@]}" -gt 0 ]; then
+            printf '%s\0' "${records[@]}" \
+                | LC_ALL=C sort -z -s -u -t $'\t' -k1,1 \
+                | sed -z 's/^[^\t]*\t//' \
+                | tr -d '\0'
         fi
-        printf '%s  %s\n' "$actual" "$ENTRY_PATH"
-    done < "$LFS" > "$tmp"
+        # Comments after the last entry.
+        printf '%s' "$pending"
+    } > "$tmp"
     # Rewrite in place to keep the file's permissions.
     cat "$tmp" > "$LFS"
-    echo "$LFS: $changed entries updated."
+    echo "$LFS: $changed hashes updated; entries sorted by path."
 }
 
 cmd_push()

@@ -1,0 +1,6 @@
+{
+    "description": "base_weight darkens the base color of the dielectric and the metal alike.",
+    "base_color": [1.0, 0.45, 0.1],
+    "specular_roughness": 0.25,
+    "base_weight": 0.3
+}

@@ -1,0 +1,5 @@
+{
+    "description": "transmission_weight of 1: Clear glass that refracts what is behind it.",
+    "specular_roughness": 0.0,
+    "transmission_weight": 1.0
+}

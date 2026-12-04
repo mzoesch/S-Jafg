@@ -139,7 +139,7 @@ static void LoadGymCollection(Jafg::LWorld& World)
             };
         constexpr LWorldReal StandWidth{2.6_r};
         constexpr LWorldReal RowDepth{7.0_r};
-        Jafg::LPbrMaterialInstanceRef const Neutral{Materials.GetPbrInstance(JgcInfo, "Materials/Neutral")};
+        Jafg::LPbrMaterialInstanceRef const Neutral{Materials.GetPbrInstance(JgcInfo, "Materials/OpenPbr/Neutral")};
 
         /* Every file is read once. Its meshes are shared by all stands. */
         TArray<Jafg::LMeshScene> Scenes;
@@ -232,7 +232,7 @@ static void LoadGymCollection(Jafg::LWorld& World)
             "EmissionUnderCoat", "ThinFilm", "ThinFilmDielectric", "Opacity", "ThinWalled", "ThinWalledTransmission",
             "AlphaMask", "AlphaBlend", "SpecularTexture", "AnisotropyTexture", "ThinFilmTexture", "SubsurfaceTexture",
             };
-        SpawnSection("Materials/OpenPbrExamples", Features, 11, {-14.0, 0.0, 30.0}, LWorldQuat{maths::radians(LWorldVec3{0, 90, 0})});
+        SpawnSection("Materials/OpenPbr", Features, 11, {-14.0, 0.0, 30.0}, LWorldQuat{maths::radians(LWorldVec3{0, 90, 0})});
 
         /* The materials that the specification mentions, which combine the features. Ahead of the start. */
         static constexpr std::array<LStringView, 36> Combined{
@@ -241,7 +241,7 @@ static void LoadGymCollection(Jafg::LWorld& World)
             "Jade", "Wax", "Porcelain", "Plastic", "Rubber", "Gold", "Copper", "ChippedPaint", "LacqueredWood",
             "CarbonFiber", "Leaf", "Paper", "Lava", "GlowStick", "DustyMetal", "Peach", "DisplayScreen", "Materials/Skin",
             };
-        SpawnSection("Materials/OpenPbrMaterials", Combined, 12, {16.0, 0.0, 40.0}, LWorldQuat{maths::radians(LWorldVec3{0, 180, 0})});
+        SpawnSection("Materials/OpenPbr/Examples", Combined, 12, {16.0, 0.0, 40.0}, LWorldQuat{maths::radians(LWorldVec3{0, 180, 0})});
     }
 
     World.GetSubsystemChecked<Jgc::JOwssGenerationSubsystem>()

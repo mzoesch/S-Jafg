@@ -1,0 +1,9 @@
+{
+    "description": "Murky water: Green and brown, scattering.",
+    "specular_roughness": 0.0,
+    "specular_ior": 1.333,
+    "transmission_weight": 1.0,
+    "transmission_color": [0.35, 0.45, 0.25],
+    "transmission_depth": 15.0,
+    "transmission_scatter": [0.6, 0.65, 0.5]
+}

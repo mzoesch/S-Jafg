@@ -1,0 +1,9 @@
+{
+    "description": "Dusty metal: Round grains of fuzz on a metal.",
+    "base_color": [0.6, 0.6, 0.6],
+    "base_metalness": 1.0,
+    "specular_roughness": 0.3,
+    "fuzz_weight": 1.0,
+    "fuzz_color": [0.55, 0.5, 0.45],
+    "fuzz_roughness": 0.95
+}

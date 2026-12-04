@@ -1,0 +1,10 @@
+{
+    "description": "Clear water: Barely tinted over a meter, an abbe number of 55.",
+    "specular_roughness": 0.0,
+    "specular_ior": 1.333,
+    "transmission_weight": 1.0,
+    "transmission_color": [0.8, 0.95, 0.97],
+    "transmission_depth": 100.0,
+    "transmission_dispersion_scale": 1.0,
+    "transmission_dispersion_abbe_number": 55.0
+}

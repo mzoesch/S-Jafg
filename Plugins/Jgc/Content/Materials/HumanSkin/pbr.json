@@ -1,0 +1,33 @@
+{
+    "description": "Human skin of the humanoid body (Rigged/Human/FacelessMale.glb, Materials/Skin of Jafg, see Content/Shaders/src/Skin.slang). Maps of the body (baked by Generate.py) say where it has more or less melanin and blood, where veins show, its creases, wrinkles, oil and roughness, and where freckles, moles, age spots and blemishes can be. The shader parameters are those of the default character (see Jgc::MakeSkinParameters): Its age, freckles, moles, age spots, blemishes, veins, unevenness, pattern and flush. The rest is the plain skin of Materials/Skin of Jgc: Mostly subsurface below a thin oily coat with some peach fuzz.",
+    "material": ["Jafg", "Materials/Skin"],
+    "base_color": [0.7235, 0.4988, 0.399],
+    "base_diffuse_roughness": 0.3,
+    "specular_roughness": 0.45,
+    "specular_ior": 1.4,
+    "subsurface_weight": 0.85,
+    "subsurface_color": [0.8826, 0.5537, 0.4201],
+    "subsurface_radius": 1.0,
+    "subsurface_radius_scale": [1.0, 0.35, 0.18],
+    "subsurface_scatter_anisotropy": 0.5,
+    "coat_weight": 0.15,
+    "coat_roughness": 0.3,
+    "coat_ior": 1.4,
+    "fuzz_weight": 0.1,
+    "fuzz_color": [1.0, 0.9, 0.85],
+    "fuzz_roughness": 0.6,
+    "shader_parameters": [0.17, 0.0, 0.35, 0.0, 0.05, 0.4, 0.3, 0.0, 0.5],
+    "textures": [
+        [
+            "Standard",
+            {
+                "normal": "Normal.png",
+                "arm": "Arm.png",
+                "shader_0": "Pigment.png",
+                "shader_1": "Marks.png",
+                "shader_2": "Spots.png",
+                "shader_3": "Aging.png"
+            }
+        ]
+    ]
+}

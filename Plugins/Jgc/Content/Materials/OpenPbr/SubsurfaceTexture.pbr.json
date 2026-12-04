@@ -1,0 +1,16 @@
+{
+    "description": "The subsurface texture: Its alpha is the subsurface_weight (stripes), its color the subsurface_color.",
+    "base_color": [0.85, 0.8, 0.75],
+    "specular_roughness": 0.4,
+    "subsurface_weight": 1.0,
+    "subsurface_color": [1.0, 1.0, 1.0],
+    "subsurface_radius": 30.0,
+    "textures": [
+        [
+            "Standard",
+            {
+                "subsurface": "Textures/SubsurfaceMask.png"
+            }
+        ]
+    ]
+}

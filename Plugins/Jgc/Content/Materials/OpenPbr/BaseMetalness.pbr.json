@@ -1,0 +1,6 @@
+{
+    "description": "base_metalness of 0.5: Half copper, half dielectric of the same color.",
+    "base_color": [0.955, 0.638, 0.538],
+    "base_metalness": 0.5,
+    "specular_roughness": 0.3
+}

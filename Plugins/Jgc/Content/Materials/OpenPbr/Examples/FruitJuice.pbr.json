@@ -1,0 +1,9 @@
+{
+    "description": "Orange juice: An absorbing and scattering liquid.",
+    "specular_roughness": 0.0,
+    "specular_ior": 1.35,
+    "transmission_weight": 1.0,
+    "transmission_color": [1.0, 0.55, 0.05],
+    "transmission_depth": 4.0,
+    "transmission_scatter": [0.6, 0.5, 0.3]
+}

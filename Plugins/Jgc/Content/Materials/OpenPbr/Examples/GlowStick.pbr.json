@@ -1,0 +1,8 @@
+{
+    "description": "A glow stick: An emissive, transmissive liquid.",
+    "specular_roughness": 0.15,
+    "transmission_weight": 1.0,
+    "transmission_color": [0.4, 1.0, 0.3],
+    "emission_color": [0.3, 1.0, 0.2],
+    "emission_luminance": 0.8
+}

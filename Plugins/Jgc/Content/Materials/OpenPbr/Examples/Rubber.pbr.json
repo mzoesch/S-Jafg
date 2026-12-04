@@ -1,0 +1,6 @@
+{
+    "description": "Rubber: Dark, rough and flat.",
+    "base_color": [0.02, 0.02, 0.02],
+    "specular_roughness": 0.85,
+    "base_diffuse_roughness": 0.6
+}

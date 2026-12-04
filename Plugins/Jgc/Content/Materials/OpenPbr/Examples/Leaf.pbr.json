@@ -1,0 +1,18 @@
+{
+    "description": "A leaf: Thin walled, alpha masked, lets the light through.",
+    "base_color": [1.0, 1.0, 1.0],
+    "specular_roughness": 0.45,
+    "subsurface_weight": 0.8,
+    "subsurface_color": [0.35, 0.75, 0.15],
+    "subsurface_scatter_anisotropy": 0.4,
+    "geometry_thin_walled": true,
+    "flags": "AlphaMask",
+    "textures": [
+        [
+            "Standard",
+            {
+                "base_color": "../Textures/Leaf.png"
+            }
+        ]
+    ]
+}

@@ -1,0 +1,14 @@
+{
+    "description": "Alpha masked by the base color texture: Cut out holes, double sided.",
+    "base_color": [1.0, 1.0, 1.0],
+    "specular_roughness": 0.4,
+    "flags": "AlphaMask|DoubleSided",
+    "textures": [
+        [
+            "Standard",
+            {
+                "base_color": "Textures/AlphaHoles.png"
+            }
+        ]
+    ]
+}

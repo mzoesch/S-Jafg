@@ -1,0 +1,9 @@
+{
+    "description": "Jade: A green subsurface below a polished surface.",
+    "base_color": [0.15, 0.5, 0.3],
+    "specular_roughness": 0.15,
+    "subsurface_weight": 1.0,
+    "subsurface_color": [0.25, 0.75, 0.45],
+    "subsurface_radius": 8.0,
+    "subsurface_radius_scale": [0.6, 1.0, 0.7]
+}

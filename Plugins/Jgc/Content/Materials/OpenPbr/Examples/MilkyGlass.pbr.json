@@ -1,0 +1,9 @@
+{
+    "description": "Opalescent (milky) glass: A scattering volume.",
+    "specular_roughness": 0.05,
+    "transmission_weight": 1.0,
+    "transmission_color": [0.95, 0.9, 0.8],
+    "transmission_depth": 5.0,
+    "transmission_scatter": [0.7, 0.8, 0.9],
+    "transmission_scatter_anisotropy": 0.3
+}

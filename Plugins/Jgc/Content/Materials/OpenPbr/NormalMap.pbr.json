@@ -1,0 +1,15 @@
+{
+    "description": "geometry_normal from a normal texture.",
+    "base_color": [0.8, 0.8, 0.8],
+    "specular_roughness": 0.4,
+    "normal_scale": 1.0,
+    "uv_scale": [4.0, 2.0],
+    "textures": [
+        [
+            "Standard",
+            {
+                "normal": "@Materials/CastleBrick02Red/Normal_2k.png"
+            }
+        ]
+    ]
+}

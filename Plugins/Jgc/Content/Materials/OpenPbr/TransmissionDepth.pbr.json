@@ -1,0 +1,7 @@
+{
+    "description": "transmission_depth of 20 cm: White light becomes the transmission_color after 20 cm, thin parts stay lighter.",
+    "specular_roughness": 0.0,
+    "transmission_weight": 1.0,
+    "transmission_color": [0.2, 0.8, 0.4],
+    "transmission_depth": 20.0
+}

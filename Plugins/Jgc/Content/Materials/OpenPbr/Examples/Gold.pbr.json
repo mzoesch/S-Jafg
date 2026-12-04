@@ -1,0 +1,7 @@
+{
+    "description": "Gold: A metal with a warm edge tint.",
+    "base_color": [1.0, 0.766, 0.336],
+    "base_metalness": 1.0,
+    "specular_roughness": 0.15,
+    "specular_color": [1.0, 0.88, 0.6]
+}

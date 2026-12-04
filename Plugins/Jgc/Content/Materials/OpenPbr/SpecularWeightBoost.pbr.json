@@ -1,0 +1,6 @@
+{
+    "description": "specular_weight of 4: Above 1 the dielectric reflects more than its index of refraction does.",
+    "base_color": [0.1, 0.3, 0.8],
+    "specular_roughness": 0.15,
+    "specular_weight": 4.0
+}

@@ -1,0 +1,9 @@
+{
+    "description": "Car_Paint of the OpenPBR examples of MaterialX.",
+    "base_color": [0.1, 0.6, 0.9],
+    "specular_ior": 1.6,
+    "specular_roughness": 0.3,
+    "coat_weight": 1.0,
+    "coat_roughness": 0.02,
+    "coat_ior": 1.6
+}

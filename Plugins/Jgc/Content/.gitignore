@@ -1,5 +1,6 @@
-*
-!/.gitignore
-
-!/Licences
-!/.lfs
+/.blender_project/
+/Interactables/
+/Models/
+/Rigged/
+/Textures/
+/Vehicles/

@@ -1,0 +1,16 @@
+{
+    "description": "geometry_coat_normal from the coat normal texture: Drops on a smooth base.",
+    "base_color": [0.2, 0.25, 0.3],
+    "specular_roughness": 0.3,
+    "coat_weight": 1.0,
+    "coat_roughness": 0.0,
+    "uv_scale": [2.0, 1.0],
+    "textures": [
+        [
+            "Standard",
+            {
+                "coat_normal": "Textures/CoatBumps.png"
+            }
+        ]
+    ]
+}

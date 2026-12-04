@@ -1,0 +1,9 @@
+{
+    "description": "Ice: Slightly rough and a little cloudy.",
+    "specular_roughness": 0.15,
+    "specular_ior": 1.31,
+    "transmission_weight": 1.0,
+    "transmission_color": [0.85, 0.95, 1.0],
+    "transmission_depth": 20.0,
+    "transmission_scatter": [0.15, 0.15, 0.15]
+}

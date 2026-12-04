@@ -1,0 +1,5 @@
+{
+    "description": "Neutral gray (18%), e.g. for the parts of the shader ball that do not show the material.",
+    "base_color": [0.18, 0.18, 0.18],
+    "specular_roughness": 0.5
+}

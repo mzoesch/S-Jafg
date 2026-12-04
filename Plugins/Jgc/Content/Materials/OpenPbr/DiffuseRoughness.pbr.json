@@ -1,0 +1,6 @@
+{
+    "description": "base_diffuse_roughness of 1: The flat look of the moon or of powders.",
+    "base_color": [0.8, 0.8, 0.8],
+    "specular_roughness": 0.9,
+    "base_diffuse_roughness": 1.0
+}

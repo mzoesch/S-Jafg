@@ -1,0 +1,6 @@
+{
+    "description": "transmission_color without a transmission_depth: A tint of the refracted light, independent of the thickness.",
+    "specular_roughness": 0.0,
+    "transmission_weight": 1.0,
+    "transmission_color": [1.0, 0.35, 0.2]
+}

@@ -1,0 +1,16 @@
+{
+    "description": "Lava: Glowing cracks (emission texture) in dark rock.",
+    "base_color": [1.0, 1.0, 1.0],
+    "specular_roughness": 0.9,
+    "emission_color": [1.0, 1.0, 1.0],
+    "emission_luminance": 2.5,
+    "textures": [
+        [
+            "Standard",
+            {
+                "base_color": "../Textures/LavaAlbedo.png",
+                "emission": "../Textures/LavaEmission.png"
+            }
+        ]
+    ]
+}

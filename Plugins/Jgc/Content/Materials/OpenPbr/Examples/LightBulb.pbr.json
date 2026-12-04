@@ -1,0 +1,5 @@
+{
+    "description": "Light_Bulb of the OpenPBR examples of MaterialX. Its 10000 nits are scaled to the lights of Jafg, where 1 nit is the white of the display and everything brighter clips.",
+    "emission_color": [1.0, 0.415, 0.099],
+    "emission_luminance": 1.5
+}

@@ -1,0 +1,7 @@
+{
+    "description": "Copper: A metal with a reddish edge tint.",
+    "base_color": [0.955, 0.638, 0.538],
+    "base_metalness": 1.0,
+    "specular_roughness": 0.25,
+    "specular_color": [0.98, 0.6, 0.5]
+}

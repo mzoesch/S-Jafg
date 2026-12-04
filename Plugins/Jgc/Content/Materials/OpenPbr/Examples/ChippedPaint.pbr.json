@@ -1,0 +1,15 @@
+{
+    "description": "Paint over metal: base_metalness from the arm texture, where the paint chipped off.",
+    "base_color": [1.0, 1.0, 1.0],
+    "base_metalness": 1.0,
+    "specular_roughness": 1.0,
+    "textures": [
+        [
+            "Standard",
+            {
+                "base_color": "../Textures/ChippedPaintAlbedo.png",
+                "arm": "../Textures/ChippedPaintArm.png"
+            }
+        ]
+    ]
+}

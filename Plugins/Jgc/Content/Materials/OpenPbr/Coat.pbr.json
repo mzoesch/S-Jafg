@@ -1,0 +1,7 @@
+{
+    "description": "coat_weight of 1: A smooth clear coat on a rough red base. Two highlights.",
+    "base_color": [0.6, 0.05, 0.05],
+    "specular_roughness": 0.6,
+    "coat_weight": 1.0,
+    "coat_roughness": 0.02
+}

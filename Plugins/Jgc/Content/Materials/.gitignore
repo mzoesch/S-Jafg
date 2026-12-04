@@ -1,0 +1,9 @@
+/*
+!/.gitignore
+
+!/HumanSkin/
+!/OpenPbr/
+
+!/Eye.pbr.json
+!/Hair.pbr.json
+!/Skin.pbr.json

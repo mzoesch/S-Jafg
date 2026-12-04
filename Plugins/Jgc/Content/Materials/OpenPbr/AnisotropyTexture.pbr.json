@@ -1,0 +1,15 @@
+{
+    "description": "The anisotropy texture: Its direction brushes the metal in circles around the center.",
+    "base_color": [0.91, 0.92, 0.92],
+    "base_metalness": 1.0,
+    "specular_roughness": 0.35,
+    "specular_roughness_anisotropy": 1.0,
+    "textures": [
+        [
+            "Standard",
+            {
+                "anisotropy": "Textures/AnisotropyRadial.png"
+            }
+        ]
+    ]
+}

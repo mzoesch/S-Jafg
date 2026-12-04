@@ -1,0 +1,9 @@
+{
+    "description": "transmission_scatter_anisotropy of 0.8: The scattered light keeps going forwards, so more of what is behind shines through.",
+    "specular_roughness": 0.05,
+    "transmission_weight": 1.0,
+    "transmission_color": [0.9, 0.95, 1.0],
+    "transmission_depth": 10.0,
+    "transmission_scatter": [0.8, 0.85, 0.9],
+    "transmission_scatter_anisotropy": 0.8
+}

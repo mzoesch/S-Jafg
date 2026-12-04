@@ -1,0 +1,9 @@
+{
+    "description": "geometry_thin_walled with subsurface: A sheet that lets the light through its back (paper, leaves).",
+    "base_color": [0.85, 0.85, 0.85],
+    "specular_roughness": 0.6,
+    "subsurface_weight": 1.0,
+    "subsurface_color": [0.95, 0.85, 0.6],
+    "subsurface_scatter_anisotropy": 0.3,
+    "geometry_thin_walled": true
+}

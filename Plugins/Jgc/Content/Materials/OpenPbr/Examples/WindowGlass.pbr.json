@@ -1,0 +1,8 @@
+{
+    "description": "Window glass: A thin walled pane with a green tint.",
+    "specular_roughness": 0.0,
+    "specular_ior": 1.52,
+    "transmission_weight": 1.0,
+    "transmission_color": [0.88, 0.96, 0.92],
+    "geometry_thin_walled": true
+}

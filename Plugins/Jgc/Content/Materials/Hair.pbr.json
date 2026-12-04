@@ -1,0 +1,42 @@
+{
+    "description": "Hair cards (Rigged/Human/HairCards.glb, Materials/Hair of Jafg, see Content/Shaders/src/Hair.slang). shader_0 holds the occlusion, the random value per strand, the intercept and the opacity of the atlas of cards (see Rigged/Human/PackHairTextures.py). The shader parameters are those of the default character (see Jgc::MakeHairParameters): The random factor, the metalness, the roughness and the glow of the random color, the ramp of the main color and the ramp of the random color (4 stops each, as linear red, green, blue and position), then how both are interpolated and how many stops they have. The colors are those of the material HairCard1 of Rigged/Human/Hair.blend. Rough across the strands and smooth along them, so that the highlight is a band across them.",
+    "material": ["Jafg", "Materials/Hair"],
+    "base_metalness": 0.09,
+    "base_diffuse_roughness": 0.4,
+    "specular_roughness": 0.59,
+    "specular_roughness_anisotropy": 0.8,
+    "specular_ior": 1.55,
+    "alpha_cutoff": 0.35,
+    "shader_parameters": [0.0, 0.09, 0.59, 0.0, 0.008, 0.0026, 0.0008, 0.0, 0.22838, 0.09995, 0.0112, 0.083, 0.22838, 0.09995, 0.0112, 0.083, 0.22838, 0.09995, 0.0112, 0.083, 0.0003, 0.0, 0.05, 0.125, 0.0, 0.001, 0.37004, 0.267, 0.0, 0.001, 0.37004, 0.267, 0.0, 0.001, 0.37004, 0.267, 0, 0, 2, 2],
+    "flags": "AlphaMask|AlphaFromShader0|DoubleSided",
+    "textures": [
+        [
+            "Potato|Toaster|Mobile",
+            {
+                "normal": "@Rigged/Human/HairNormal_1k.png",
+                "shader_0": "@Rigged/Human/HairPacked_1k.png"
+            }
+        ],
+        [
+            "Standard",
+            {
+                "normal": "@Rigged/Human/HairNormal_2k.png",
+                "shader_0": "@Rigged/Human/HairPacked_2k.png"
+            }
+        ],
+        [
+            "Ultra",
+            {
+                "normal": "@Rigged/Human/HairNormal_4k.png",
+                "shader_0": "@Rigged/Human/HairPacked_4k.png"
+            }
+        ],
+        [
+            "Cinematic",
+            {
+                "normal": "@Rigged/Human/HairNormal_8k.png",
+                "shader_0": "@Rigged/Human/HairPacked_8k.png"
+            }
+        ]
+    ]
+}

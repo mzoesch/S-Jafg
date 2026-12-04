@@ -1,11 +1,8 @@
 *
 !/.gitignore
-!/Editor/
-!/Skies/
-
-!/core.view.json
 
 !/B.png
+!/core.view.json
 !/G.png
 !/IdentityAdd.png
 !/IdentityMul.png

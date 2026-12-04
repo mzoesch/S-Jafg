@@ -1,0 +1,14 @@
+{
+    "description": "Alpha blended by the base color texture: Fades out towards one side.",
+    "base_color": [1.0, 1.0, 1.0],
+    "specular_roughness": 0.2,
+    "flags": "AlphaBlend",
+    "textures": [
+        [
+            "Standard",
+            {
+                "base_color": "Textures/AlphaGradient.png"
+            }
+        ]
+    ]
+}

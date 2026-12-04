@@ -1,0 +1,18 @@
+{
+    "description": "Carbon fiber: A weave of anisotropic fibers below a clear coat.",
+    "base_color": [1.0, 1.0, 1.0],
+    "specular_roughness": 0.35,
+    "specular_roughness_anisotropy": 0.8,
+    "coat_weight": 1.0,
+    "coat_roughness": 0.02,
+    "uv_scale": [2.0, 1.0],
+    "textures": [
+        [
+            "Standard",
+            {
+                "base_color": "../Textures/CarbonFiber.png",
+                "anisotropy": "../Textures/AnisotropyWeave.png"
+            }
+        ]
+    ]
+}

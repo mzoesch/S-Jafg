@@ -1,0 +1,10 @@
+{
+    "description": "Paper: Thin walled, rough, lets the light through.",
+    "base_color": [0.9, 0.9, 0.9],
+    "specular_roughness": 0.6,
+    "base_diffuse_roughness": 0.5,
+    "subsurface_weight": 1.0,
+    "subsurface_color": [0.92, 0.92, 0.92],
+    "subsurface_scatter_anisotropy": 0.2,
+    "geometry_thin_walled": true
+}

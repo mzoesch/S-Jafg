@@ -1,0 +1,17 @@
+{
+    "description": "Eye: A wet sphere with a clear cornea and an iris below it (Materials/Eye of Jafg, see Content/Shaders/src/Eye.slang). base_color is the iris (a brown one), subsurface_color the sclera, the emission the glow of the iris. The coat is the film of tears.",
+    "material": ["Jafg", "Materials/Eye"],
+    "base_color": [0.145, 0.0494, 0.0139],
+    "base_diffuse_roughness": 0.3,
+    "specular_roughness": 0.35,
+    "specular_ior": 1.4,
+    "subsurface_weight": 0.5,
+    "subsurface_color": [0.8, 0.74, 0.69],
+    "subsurface_radius": 0.3,
+    "subsurface_radius_scale": [1.0, 0.45, 0.3],
+    "coat_weight": 1.0,
+    "coat_roughness": 0.08,
+    "coat_ior": 1.376,
+    "emission_color": [1.0, 0.3116, 0.0732],
+    "emission_luminance": 0.0
+}

@@ -1,0 +1,8 @@
+{
+    "description": "fuzz_roughness of 1: Round grains that scatter in every direction, like dust.",
+    "base_color": [0.05, 0.05, 0.06],
+    "specular_roughness": 0.4,
+    "fuzz_weight": 1.0,
+    "fuzz_color": [0.6, 0.55, 0.5],
+    "fuzz_roughness": 1.0
+}

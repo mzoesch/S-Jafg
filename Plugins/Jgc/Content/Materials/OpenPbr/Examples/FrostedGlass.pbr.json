@@ -1,0 +1,6 @@
+{
+    "description": "Frosted glass: Rough transmission.",
+    "specular_roughness": 0.4,
+    "specular_ior": 1.5,
+    "transmission_weight": 1.0
+}

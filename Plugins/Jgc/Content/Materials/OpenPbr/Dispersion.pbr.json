@@ -1,0 +1,8 @@
+{
+    "description": "transmission_dispersion_scale of 1 with an abbe number of 15: Rainbow fringes in the refraction.",
+    "specular_roughness": 0.0,
+    "specular_ior": 1.8,
+    "transmission_weight": 1.0,
+    "transmission_dispersion_scale": 1.0,
+    "transmission_dispersion_abbe_number": 15.0
+}

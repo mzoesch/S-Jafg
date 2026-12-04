@@ -1,0 +1,8 @@
+{
+    "description": "fuzz_weight of 1 with a low fuzz_roughness: Fibers that light up at grazing angles (sheen).",
+    "base_color": [0.3, 0.02, 0.05],
+    "specular_roughness": 0.7,
+    "fuzz_weight": 1.0,
+    "fuzz_color": [1.0, 0.4, 0.5],
+    "fuzz_roughness": 0.3
+}

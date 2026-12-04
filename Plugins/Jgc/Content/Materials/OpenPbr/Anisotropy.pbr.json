@@ -1,0 +1,7 @@
+{
+    "description": "specular_roughness_anisotropy of 0.9: Highlights stretched along the tangent of the mesh.",
+    "base_color": [0.91, 0.92, 0.92],
+    "base_metalness": 1.0,
+    "specular_roughness": 0.45,
+    "specular_roughness_anisotropy": 0.9
+}

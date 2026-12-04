@@ -1,0 +1,7 @@
+{
+    "description": "emission_luminance of 1.5 nits: Brighter than the white of the display (1 nit), only orange because the display clips its brightest channel.",
+    "base_color": [0.05, 0.05, 0.05],
+    "specular_roughness": 0.5,
+    "emission_color": [1.0, 0.45, 0.1],
+    "emission_luminance": 1.5
+}

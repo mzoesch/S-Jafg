@@ -1,0 +1,17 @@
+{
+    "description": "Marble: A textured subsurface.",
+    "base_color": [1.0, 1.0, 1.0],
+    "specular_roughness": 0.25,
+    "subsurface_weight": 0.7,
+    "subsurface_color": [0.95, 0.93, 0.9],
+    "subsurface_radius": 5.0,
+    "textures": [
+        [
+            "Standard",
+            {
+                "base_color": "@Materials/Marble016/Albedo_2k.png",
+                "normal": "@Materials/Marble016/Normal_2k.png"
+            }
+        ]
+    ]
+}

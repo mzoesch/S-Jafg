@@ -1,0 +1,16 @@
+{
+    "description": "The thin film texture: Its green channel varies the thickness, like oil on water.",
+    "base_color": [0.02, 0.02, 0.02],
+    "specular_roughness": 0.05,
+    "thin_film_weight": 1.0,
+    "thin_film_thickness": 1.0,
+    "thin_film_ior": 1.33,
+    "textures": [
+        [
+            "Standard",
+            {
+                "thin_film": "Textures/ThinFilmThickness.png"
+            }
+        ]
+    ]
+}

@@ -1,0 +1,7 @@
+{
+    "description": "specular_color of a metal: The tint near grazing angles (F82), here a red edge on gold.",
+    "base_color": [1.0, 0.71, 0.29],
+    "base_metalness": 1.0,
+    "specular_roughness": 0.3,
+    "specular_color": [1.0, 0.3, 0.1]
+}

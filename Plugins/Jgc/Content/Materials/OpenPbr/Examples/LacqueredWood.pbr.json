@@ -1,0 +1,17 @@
+{
+    "description": "Lacquered wood: An amber clear coat on wood, which darkens it.",
+    "base_color": [1.0, 1.0, 1.0],
+    "specular_roughness": 0.6,
+    "coat_weight": 1.0,
+    "coat_roughness": 0.02,
+    "coat_color": [0.95, 0.85, 0.6],
+    "coat_ior": 1.5,
+    "textures": [
+        [
+            "Standard",
+            {
+                "base_color": "../Textures/Wood.png"
+            }
+        ]
+    ]
+}

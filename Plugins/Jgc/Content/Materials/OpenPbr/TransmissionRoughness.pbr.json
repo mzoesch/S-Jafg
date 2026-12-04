@@ -1,0 +1,5 @@
+{
+    "description": "specular_roughness of a transmissive material: Frosted glass that blurs what is behind it.",
+    "specular_roughness": 0.35,
+    "transmission_weight": 1.0
+}

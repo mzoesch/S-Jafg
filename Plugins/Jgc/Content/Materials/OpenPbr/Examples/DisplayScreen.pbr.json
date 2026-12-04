@@ -1,0 +1,17 @@
+{
+    "description": "A display: Emissive pixels below a glossy coat.",
+    "base_color": [0.01, 0.01, 0.01],
+    "specular_roughness": 0.05,
+    "emission_color": [1.0, 1.0, 1.0],
+    "emission_luminance": 1.0,
+    "coat_weight": 1.0,
+    "coat_roughness": 0.0,
+    "textures": [
+        [
+            "Standard",
+            {
+                "emission": "../Textures/Pixels.png"
+            }
+        ]
+    ]
+}

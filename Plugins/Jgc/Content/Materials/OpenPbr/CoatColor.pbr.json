@@ -1,0 +1,8 @@
+{
+    "description": "coat_color: An amber lacquer tints what is below it, not its own reflection.",
+    "base_color": [0.9, 0.9, 0.9],
+    "specular_roughness": 0.5,
+    "coat_weight": 1.0,
+    "coat_roughness": 0.05,
+    "coat_color": [1.0, 0.6, 0.15]
+}

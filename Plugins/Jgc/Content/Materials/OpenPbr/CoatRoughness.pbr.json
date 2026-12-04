@@ -1,0 +1,8 @@
+{
+    "description": "coat_roughness of 0.45 on a polished metal: The coat roughens the metal below it.",
+    "base_color": [0.95, 0.95, 0.95],
+    "base_metalness": 1.0,
+    "specular_roughness": 0.1,
+    "coat_weight": 1.0,
+    "coat_roughness": 0.45
+}

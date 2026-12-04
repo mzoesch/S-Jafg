@@ -1,0 +1,6 @@
+{
+    "description": "geometry_opacity of 0.4: The surface is only partly there.",
+    "base_color": [0.1, 0.6, 0.9],
+    "specular_roughness": 0.3,
+    "geometry_opacity": 0.4
+}
