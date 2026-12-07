@@ -59,6 +59,18 @@ public:
     void _TickHierarchy(f32 Dt);
 
     //#
+    //# Like #ParentTick: Every scene component in the hierarchy of an actor that wants to physics tick is physics
+    //# ticked by the actor (see #_PhysicsTickHierarchy), parents before children. Even if its parents do not.
+    //#
+    virtual void ParentPhysicsTick(f32 Dt, bool bFollowup) override
+    {
+        Super::ParentPhysicsTick(Dt, bFollowup);
+    }
+
+    //# Jafg internal method. Do not use. Physics ticks this component (if it wants to) and then its children.
+    void _PhysicsTickHierarchy(f32 Dt, bool bFollowup);
+
+    //#
     //# Gathers the draws of the children. Overrides that draw something themselves should call #GatherChildDraws with
     //# the world transform they already know.
     //#

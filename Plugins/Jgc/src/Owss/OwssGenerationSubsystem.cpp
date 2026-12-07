@@ -9,6 +9,7 @@
 #include "Framework/StaticMeshComponent.h"
 #include "Framework/MeshSubsystem.h"
 #include "Framework/MeshSceneProjection.h"
+#include "Framework/MeshSceneAnimationComponent.h"
 #include "Framework/Actor.h"
 #include "Framework/LightComponent.h"
 #include "Framework/RigidComponent.h"
@@ -16,6 +17,7 @@
 #include "Framework/EyeComponent.h"
 #include "Framework/GimbalComponent.h"
 #include "Jgc/Framework/Vehicle.h"
+#include "Jgc/Framework/AnimationToggleComponent.h"
 #include "Jgc/Framework/VehicleInputComponent.h"
 #include "Jgc/Owss/OwssSupremePolicies.h"
 #include "Rhi/TextureCube.h"
@@ -102,13 +104,43 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
         Rigid.SetLocalTranslationByTeleport(Where);
         Rigid.SetLocalRotatorByTeleport(Orientation);
 
-        this->GetMutableEngine().GetSubsystemChecked<Jafg::JMeshSubsystem>()->LoadAndProjectScene(
+        /*
+         * Every part gets a collider (characters walk inside), modeled ("JBX_", "JSP_", "JCX_" and "JTR_" nodes) or else
+         * made of the triangles of its mesh. The hull (the convex hull of the vehicle, see AVehicleComponent) is what large
+         * bodies hit.
+         */
+        Jafg::LMeshSceneProjection const Projection{this->GetMutableEngine().GetSubsystemChecked<Jafg::JMeshSubsystem>()->LoadAndProjectScene(
               JgcInfo
             , "Vehicles/SVS26/SVS26.glb"
             , Rigid
-            , {.PbrMaterialInstance = this->MaterialInstance}
-            , Jafg::EStaticMeshStateBits::PhysicsReady
-            );
+            , {.PbrMaterialInstance = this->MaterialInstance, .Collision = Jafg::LMeshSceneCollisionInfo{}}
+            , Jafg::EStaticMeshStateBits::PhysicsReady | Jafg::EStaticMeshStateBits::Triangles
+            )};
+        auto* const PilotSeat{Projection.FindByName("PilotSeat")};
+        auto* const RampInputPad{Projection.FindByName("RampInputPad")};
+        check(PilotSeat && RampInputPad)
+
+        /* The ramps (clip "OpenRamp"). Their colliders move with them. */
+        Actor.EmplaceComponent<Jafg::AMeshSceneAnimationComponent>([&Projection](Jafg::AMeshSceneAnimationComponent& Comp)
+        {
+#if JAFG_WITH_EDITOR
+            Comp.EditorName = "Animation";
+#endif /* JAFG_WITH_EDITOR */
+            Comp.SetTargets(Projection);
+            Comp.AddAnimations(JgcInfo, "Vehicles/SVS26/SVS26.glb");
+        });
+        /* The pad outside next to the ramp opens and closes it. */
+        Actor.EmplaceComponent<AAnimationToggleComponent>([RampInputPad](AAnimationToggleComponent& Comp)
+        {
+#if JAFG_WITH_EDITOR
+            Comp.EditorName = "RampControl";
+#endif /* JAFG_WITH_EDITOR */
+            Comp.SetInteractionPart(RampInputPad);
+            Comp.Clip = "OpenRamp";
+            Comp.OnText = "Open ramp";
+            Comp.OffText = "Close ramp";
+            Comp.MaxInteractionDistance = 6.0f;
+        });
 
         /*
          * The view while driving. Behind and slightly above the ship. It hangs on a spring: Accelerations push it
@@ -129,9 +161,12 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
             Eye.MaxRotationLag = 12.0f;
         });
 
-        Actor.EmplaceComponent<AVehicleComponent>([](AVehicleComponent& Comp)
+        /* Entered at the seat. */
+        Actor.EmplaceComponent<AVehicleComponent>([PilotSeat](AVehicleComponent& Comp)
         {
             Comp.SetVehicleType(EVehicle::Dynamic3D);
+            Comp.SetInteractionPart(PilotSeat);
+            Comp.MaxInteractionDistance = 6.0f;
         });
         /* After the vehicle, so that a driver leaves before the avatar is torn down. */
         Actor.EmplaceComponent<Jafg::AAvatarComponent>();

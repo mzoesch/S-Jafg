@@ -245,7 +245,7 @@ static void LoadGymCollection(Jafg::LWorld& World)
     }
 
     World.GetSubsystemChecked<Jgc::JOwssGenerationSubsystem>()
-        ->SpawnShip({10.0f, 3.0f, 15.0f}, LWorldQuat{maths::radians(LWorldVec3{0, -90, 0})});
+        ->SpawnShip({10.0f, 0.0f, 15.0f}, LWorldQuat{maths::radians(LWorldVec3{0, -90, 0})});
 
     Jgc::SpawnCustomizationStation(World, {-3.5, 0.0, 7.5}, LWorldQuat{maths::radians(LWorldVec3{0, 180, 0})});
 

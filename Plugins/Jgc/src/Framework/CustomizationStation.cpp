@@ -1,6 +1,7 @@
 // Copyright mzoesch. All rights reserved.
 
 #include "Jgc/Framework/CustomizationStation.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Framework/Actor.h"
 #include "Framework/AvatarComponent.h"
@@ -9,9 +10,9 @@
 #include "Framework/Frontend.h"
 #include "Framework/GimbalComponent.h"
 #include "Framework/MaterialSubsystem.h"
+#include "Framework/MeshSubsystem.h"
 #include "Framework/MovementComponent.h"
 #include "Framework/PersonaController.h"
-#include "Framework/RigidComponent.h"
 #include "Framework/StaticMeshComponent.h"
 #include "Jgc/Framework/CameraBoomComponent.h"
 #include "Jgc/Framework/CustomizationInputComponent.h"
@@ -207,15 +208,32 @@ Jafg::AActor& Jgc::SpawnCustomizationStation(Jafg::LWorld& World, LWorldVec3 con
         /* The gimbal and the camera boom tick. */
         Station.SetCanEverTick(true);
 
-        auto& Rigid{Station.EmplaceRootComponent<Jafg::ARigidComponent>()};
-        Rigid.SetLocalTranslationByTeleport(Where);
-        Rigid.SetLocalRotatorByTeleport(Orientation);
-        Station.EmplaceSceneComponentTo<Jafg::AStaticMeshComponent>(Rigid, [&](Jafg::AStaticMeshComponent& Comp)
+        auto& Root{Station.EmplaceRootComponent<Jafg::ASceneComponent>([](Jafg::ASceneComponent& Comp)
         {
-            Comp.SetMesh(JgcInfo, "Interactables/CharacterCustomization.glb");
-            Comp.SetPbrMaterialInstance(World.GetMutableFrontend().GetSubsystemChecked<Jafg::JMaterialSubsystem>()
-                ->GetPbrInstance(JgcInfo, "Materials/MetalPlates001"));
-        });
+            /* Plain scene components render nothing themselves, but their children. */
+            Comp.SetShouldRender(true);
+        })};
+        Root.SetLocalTranslationByTeleport(Where);
+        Root.SetLocalRotatorByTeleport(Orientation);
+
+        /*
+         * The platform, and its modeled collision ("JCX_" node) as a static collider. The platform itself gets no
+         * collider of its own triangles.
+         */
+        World.GetMutableFrontend().GetEngine().GetSubsystemChecked<Jafg::JMeshSubsystem>()->LoadAndProjectScene(
+              JgcInfo
+            , "Interactables/CharacterCustomization.glb"
+            , Root
+            , {
+                .PbrMaterialInstance = World.GetMutableFrontend().GetSubsystemChecked<Jafg::JMaterialSubsystem>()
+                    ->GetPbrInstance(JgcInfo, "Materials/MetalPlates001"),
+                .Collision = Jafg::LMeshSceneCollisionInfo{
+                    .Layer = Jafg::EPhysicsLayer::Static,
+                    .Motion = Jafg::EPhysicsMotion::Static,
+                    .Fallback = Jafg::EColliderShape::None,
+                    },
+                }
+            );
 
         /*
          * The view: From the front, at the height of the chest of the occupant, looking back at it. The gimbal turns
@@ -224,7 +242,7 @@ Jafg::AActor& Jgc::SpawnCustomizationStation(Jafg::LWorld& World, LWorldVec3 con
          * characters: Its pivot is inside of the occupant. The eye is turned aside by the input component, so that
          * the occupant is shown off-center. A narrow field of view keeps it from being stretched there.
          */
-        auto& Gimbal{Station.EmplaceSceneComponentTo<Jafg::AGimbalComponent>(Rigid, [](Jafg::AGimbalComponent& Comp)
+        auto& Gimbal{Station.EmplaceSceneComponentTo<Jafg::AGimbalComponent>(Root, [](Jafg::AGimbalComponent& Comp)
         {
             Comp.SetLocalTranslationByTeleport(maths::up_vector<LWorldVec3> * 1.05_r);
             Comp.MaxPitch = 75.0f;
@@ -249,10 +267,6 @@ Jafg::AActor& Jgc::SpawnCustomizationStation(Jafg::LWorld& World, LWorldVec3 con
         Station.EmplaceComponent<Jafg::AAvatarComponent>();
         Station.EmplaceComponent<ACustomizationInputComponent>();
     })};
-
-    auto& Rigid{Actor.GetRootComponent<Jafg::ARigidComponent>()};
-    Rigid.MakeConvex();
-    Rigid.AddToSimulation(Jafg::ESimulationAddingBehavior::Preserve);
 
     return Actor;
 }

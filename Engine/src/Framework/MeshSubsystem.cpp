@@ -248,24 +248,35 @@ std::expected<Jafg::LMeshScene, Jafg::LStaticMesh::EResult> Jafg::JMeshSubsystem
         }
     }
 
-    /* Meshes referenced by many nodes are brought to the state only once. */
+    /*
+     * Meshes referenced by many nodes are allocated only once. Collision meshes are never rendered (see
+     * #GetMeshSceneCollisionShape), so they are only brought to the host.
+     */
     std::unordered_map<u32, LStaticMeshRef> MeshesOfScene;
-    auto GetMesh{[&](u32 MeshIdx) -> LStaticMeshRef
+    auto GetMesh{[&](u32 MeshIdx, EStaticMeshState MeshState) -> LStaticMeshRef
     {
+        LStaticMeshRef Mesh;
         if (auto It{MeshesOfScene.find(MeshIdx)}; It != MeshesOfScene.end())
         {
-            return It->second;
+            if (!It->second)
+            {
+                return nullptr;
+            }
+            Mesh = It->second;
+        }
+        else
+        {
+            Mesh = this->FindOrAllocate(LStaticMeshSource{.Namespace = Namespace, .Path = Normalized, .MeshIdx = MeshIdx}, Info);
         }
 
-        LStaticMeshSource const Source{.Namespace = Namespace, .Path = Normalized, .MeshIdx = MeshIdx};
-        auto& Mesh{this->FindOrAllocate(Source, Info)};
-        if (auto Result{Mesh->BringToState(State, [&](TArray<LStaticMesh::HostMesh>& Out) -> LStaticMesh::EResult
+        /* Nothing to do if a previous node brought it to this state already. */
+        if (auto Result{Mesh->BringToState(MeshState, [&](TArray<LStaticMesh::HostMesh>& Out) -> LStaticMesh::EResult
             {
                 return Gltf::PullMesh(Model, Path, MeshIdx, Out);
             })}; Result != LStaticMesh::EResult::Success)
         {
             LOG_WARNING(LogRhi, "[{}]: Failed to load mesh. Its nodes are kept without a mesh: [{}]."
-                , Source, std::to_underlying(Result))
+                , Mesh->GetSource(), std::to_underlying(Result))
             return MeshesOfScene[MeshIdx] = nullptr;
         }
         return MeshesOfScene[MeshIdx] = Mesh;
@@ -290,7 +301,7 @@ std::expected<Jafg::LMeshScene, Jafg::LStaticMesh::EResult> Jafg::JMeshSubsystem
         Dst.Transform = Gltf::GetLocalTransform(Src, Path);
         if (Src.mesh >= 0)
         {
-            Dst.Mesh = GetMesh(static_cast<u32>(Src.mesh));
+            Dst.Mesh = GetMesh(static_cast<u32>(Src.mesh), GetMeshSceneCollisionShape(Dst.Name) == EColliderShape::None ? State : MeshSceneCollisionState);
         }
 
         /* Only #Dst.Children grows below. #Dst itself stays where it is. */

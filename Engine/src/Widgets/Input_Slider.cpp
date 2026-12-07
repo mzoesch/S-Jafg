@@ -82,6 +82,18 @@ void Jafg::WInput_Slider::SetValue(f64 const InValue, bool const bCallEvent /* =
     }
 }
 
+void Jafg::WInput_Slider::SetRange(f64 const InMinimum, f64 const InMaximum)
+{
+    check(InMinimum < InMaximum)
+    if (InMinimum == this->Minimum && InMaximum == this->Maximum)
+    {
+        return;
+    }
+    this->Minimum = InMinimum;
+    this->Maximum = InMaximum;
+    this->SetValue(this->Value, false);
+}
+
 LString Jafg::WInput_Slider::GetFormattedValueString() const noexcept
 {
     if (this->Step > 0.0)

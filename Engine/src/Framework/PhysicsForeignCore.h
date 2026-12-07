@@ -117,6 +117,7 @@
 namespace Jafg
 {
 
+class AActorComponent;
 #if JAFG_WITH_EDITOR
     class ADebugDrawerComponent;
 #endif /* JAFG_WITH_EDITOR */
@@ -152,6 +153,7 @@ namespace Jafg
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 
+#include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Renderer/DebugRenderer.h>
 #include <Jolt/Renderer/DebugRendererSimple.h>
 
@@ -192,52 +194,43 @@ namespace Jafg::Detail
 
 //#
 //# The user data of a body is the address of the component that owns it:
-//#  - Bodies of rigid components: The #ARigidComponent.
+//#  - Bodies of rigid components and colliders: The #ARigidComponent or #AColliderComponent, as an #AActorComponent.
 //#  - Inner bodies of virtual characters: The #ACharacterMovementComponent, marked with this tag.
 //# Zero for bodies that are not owned by a component.
 //#
 inline constexpr u64 CharacterBodyUserDataTag{ u64{1} << 63 };
+
+//# The component that owns a body by its user data. Null for bodies that are not owned by a component.
+NODISCARD AActorComponent* GetBodyOwner(u64 UserData) noexcept;
 
 } /* ~Namespace Jafg::Detail */
 
 namespace physx
 {
 
+//# @see Jafg::ShouldPhysicsLayersCollide
 class layer_filter: public JPH::ObjectLayerPairFilter
 {
 public:
 
     virtual bool ShouldCollide(JPH::ObjectLayer A, JPH::ObjectLayer B) const noexcept override
     {
-        switch (A)
-        {
-        case std::to_underlying(Jafg::EPhysicsLayer::Static): return B == std::to_underlying(Jafg::EPhysicsLayer::Dynamic);
-        case std::to_underlying(Jafg::EPhysicsLayer::Dynamic): return true;
-        default:
-        {
-            checkNoEntry()
-            return false;
-        }
-        }
+        check(A < std::to_underlying(Jafg::EPhysicsLayer::Count) && B < std::to_underlying(Jafg::EPhysicsLayer::Count))
+        return Jafg::ShouldPhysicsLayersCollide(static_cast<Jafg::EPhysicsLayer>(A), static_cast<Jafg::EPhysicsLayer>(B));
     }
 };
 
+//# @see Jafg::GetPhysicsBroadPhaseOf
 class broad_phase_layer_interface: public JPH::BroadPhaseLayerInterface
 {
 public:
-
-    constexpr broad_phase_layer_interface() noexcept
-    {
-        this->Map[std::to_underlying(Jafg::EPhysicsLayer::Static)] = JPH::BroadPhaseLayer{std::to_underlying(Jafg::EPhysicsBroadPhase::Static)};
-        this->Map[std::to_underlying(Jafg::EPhysicsLayer::Dynamic)] = JPH::BroadPhaseLayer{std::to_underlying(Jafg::EPhysicsBroadPhase::Dynamic)};
-    }
 
     virtual JPH::uint GetNumBroadPhaseLayers() const override { return std::to_underlying(Jafg::EPhysicsBroadPhase::Count); }
 
     virtual JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer Layer) const override
     {
         check(Layer < std::to_underlying(Jafg::EPhysicsLayer::Count))
-        return this->Map[Layer];
+        return JPH::BroadPhaseLayer{std::to_underlying(Jafg::GetPhysicsBroadPhaseOf(static_cast<Jafg::EPhysicsLayer>(Layer)))};
     }
 
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
@@ -247,6 +240,7 @@ public:
         {
         case std::to_underlying(Jafg::EPhysicsBroadPhase::Static): return "Static";
         case std::to_underlying(Jafg::EPhysicsBroadPhase::Dynamic): return "Dynamic";
+        case std::to_underlying(Jafg::EPhysicsBroadPhase::Detail): return "Detail";
         default:
         {
             checkNoEntry()
@@ -255,28 +249,17 @@ public:
         }
     }
 #endif /* defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED) */
-
-private:
-
-    JPH::BroadPhaseLayer Map[std::to_underlying(Jafg::EPhysicsBroadPhase::Count)];
 };
 
+//# @see Jafg::ShouldPhysicsLayerCollideWithBroadPhase
 class broad_phase_layer_filter: public JPH::ObjectVsBroadPhaseLayerFilter
 {
 public:
 
     virtual bool ShouldCollide(JPH::ObjectLayer A, JPH::BroadPhaseLayer B) const override
     {
-        switch (A)
-        {
-        case std::to_underlying(Jafg::EPhysicsLayer::Static): return B.GetValue() == std::to_underlying(Jafg::EPhysicsBroadPhase::Dynamic);
-        case std::to_underlying(Jafg::EPhysicsLayer::Dynamic): return true;
-        default:
-        {
-            checkNoEntry()
-            return false;
-        }
-        }
+        check(A < std::to_underlying(Jafg::EPhysicsLayer::Count) && B.GetValue() < std::to_underlying(Jafg::EPhysicsBroadPhase::Count))
+        return Jafg::ShouldPhysicsLayerCollideWithBroadPhase(static_cast<Jafg::EPhysicsLayer>(A), static_cast<Jafg::EPhysicsBroadPhase>(B.GetValue()));
     }
 };
 
@@ -313,6 +296,24 @@ public:
     virtual void OnBodyDeactivated(JPH::BodyID const& Id, JPH::uint64 UserData) override
     {
     }
+};
+
+//# Draws only the bodies whose world bounds come within a radius of a point (e.g., of the eye).
+class body_radius_draw_filter final: public JPH::BodyDrawFilter
+{
+public:
+
+    body_radius_draw_filter(JPH::Vec3Arg Center, float Radius) noexcept: Center{Center}, RadiusSq{Radius * Radius} {}
+
+    virtual bool ShouldDraw(JPH::Body const& Body) const override
+    {
+        return Body.GetWorldSpaceBounds().GetSqDistanceTo(this->Center) <= this->RadiusSq;
+    }
+
+private:
+
+    JPH::Vec3 Center;
+    float RadiusSq;
 };
 
 class debug_renderer: public JPH::DebugRendererSimple

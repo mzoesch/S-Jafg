@@ -34,6 +34,12 @@ enum struct EStaticMeshStateBits
     //# come with noticeable performance penalties.
     //#
     Convex = 1 << 2,
+    //#
+    //# Keep the triangles of all primitives on the host side (positions and indices only, see
+    //# #LStaticMesh::HasTraceGeometry). E.g., for colliders made of triangles (see #AColliderComponent). Editor
+    //# builds always keep them.
+    //#
+    Triangles = 1 << 3,
 
     PhysicsReady = Device | Convex,
 };
@@ -192,11 +198,16 @@ struct LStaticMesh final
     inline void FreeConvex() noexcept { algo::orphan(&this->ConvexHull); }
 
     //#
-    //# Editor builds only (empty otherwise). The triangles of all primitives in mesh space. Built whenever the mesh
-    //# is loaded to the host and kept when the host memory is freed. So that the mesh can be traced precisely (e.g.,
-    //# when clicking in the editor) without keeping all vertex data.
+    //# The triangles of all primitives in mesh space. Editor builds build them whenever the mesh is loaded to the
+    //# host, other builds only for #EStaticMeshStateBits::Triangles. Kept when the host memory is freed. So that the
+    //# mesh can be traced precisely (e.g., when clicking in the editor) or collided with, without keeping all vertex
+    //# data.
     //#
     FORCEINLINE constexpr bool HasTraceGeometry() const noexcept { return !this->TraceIndices.empty(); }
+    //# @see #HasTraceGeometry. Positions in mesh space.
+    NODISCARD FORCEINLINE constexpr TArray<LVec3F> const& GetTracePositions() const noexcept { return this->TracePositions; }
+    //# @see #HasTraceGeometry. A triangle list into #GetTracePositions. All indices are valid.
+    NODISCARD FORCEINLINE constexpr TArray<u32> const& GetTraceIndices() const noexcept { return this->TraceIndices; }
     inline void FreeTraceGeometry() noexcept { algo::orphan(&this->TracePositions); algo::orphan(&this->TraceIndices); }
     //#
     //# The closest hit of the ray with the trace geometry. Both faces of the triangles are hit.

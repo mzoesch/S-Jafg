@@ -811,21 +811,39 @@ f32 Jafg::LWorld::GetRealTimeSecondsSinceWorldLaunch() const noexcept
     return static_cast<f32>(App::GetElapsedTime()) - this->RealTimeWhenWorldWasLaunched;
 }
 
-namespace
-{
-
 //# @see Jafg::Detail::CharacterBodyUserDataTag
-NODISCARD Jafg::AActorComponent* GetBodyOwner(u64 UserData) noexcept
+Jafg::AActorComponent* Jafg::Detail::GetBodyOwner(u64 UserData) noexcept
 {
     if (UserData == 0)
     {
         return nullptr;
     }
-    if (UserData & Jafg::Detail::CharacterBodyUserDataTag)
+    if (UserData & CharacterBodyUserDataTag)
     {
-        return reinterpret_cast<Jafg::ACharacterMovementComponent*>(UserData & ~Jafg::Detail::CharacterBodyUserDataTag);
+        return reinterpret_cast<ACharacterMovementComponent*>(UserData & ~CharacterBodyUserDataTag);
     }
-    return reinterpret_cast<Jafg::ARigidComponent*>(UserData);
+    /* Rigid components and colliders. */
+    return reinterpret_cast<AActorComponent*>(UserData);
+}
+
+namespace
+{
+
+//# The channels that bodies of a layer are traced in. Bodies of characters are in the pawn channel.
+NODISCARD Jafg::ECollisionChannels GetTraceChannelsOf(Jafg::EPhysicsLayer Layer) noexcept
+{
+    switch (Layer)
+    {
+    case Jafg::EPhysicsLayer::Static:    return Jafg::ECollisionChannelBits::Static;
+    case Jafg::EPhysicsLayer::Dynamic:   return Jafg::ECollisionChannelBits::Dynamic;
+    /* Hulls only stand in for their details. */
+    case Jafg::EPhysicsLayer::Hull:      return Jafg::ECollisionChannelBits::Hull;
+    /* What is seen of a body with a hull. */
+    case Jafg::EPhysicsLayer::Detail:    return Jafg::ECollisionChannelBits::Dynamic;
+    case Jafg::EPhysicsLayer::Character: return Jafg::ECollisionChannelBits::Pawn;
+    case Jafg::EPhysicsLayer::Prop:      return Jafg::ECollisionChannelBits::Dynamic;
+    default:                             return Jafg::ECollisionChannelBits::Invalid;
+    }
 }
 
 class trace_object_layer_filter final : public JPH::ObjectLayerFilter
@@ -836,12 +854,8 @@ public:
 
     virtual bool ShouldCollide(JPH::ObjectLayer Layer) const override
     {
-        switch (Layer)
-        {
-        case std::to_underlying(Jafg::EPhysicsLayer::Static): return !!(this->Channels & Jafg::ECollisionChannelBits::Static);
-        case std::to_underlying(Jafg::EPhysicsLayer::Dynamic): return !!(this->Channels & (Jafg::ECollisionChannelBits::Dynamic | Jafg::ECollisionChannelBits::Pawn));
-        default: return false;
-        }
+        return Layer < std::to_underlying(Jafg::EPhysicsLayer::Count)
+            && !!(this->Channels & ::GetTraceChannelsOf(static_cast<Jafg::EPhysicsLayer>(Layer)));
     }
 
 private:
@@ -849,7 +863,6 @@ private:
     Jafg::ECollisionChannels Channels;
 };
 
-//# Bodies of characters are in the pawn channel. All other bodies are in the channel of their layer.
 class trace_body_filter final : public JPH::BodyFilter
 {
 public:
@@ -861,7 +874,7 @@ public:
 
     virtual bool ShouldCollideLocked(JPH::Body const& Body) const override
     {
-        Jafg::AActorComponent const* Owner{::GetBodyOwner(Body.GetUserData())};
+        Jafg::AActorComponent const* Owner{Jafg::Detail::GetBodyOwner(Body.GetUserData())};
         if (!Owner || !Owner->IsOwningActorValid())
         {
             return false;
@@ -877,11 +890,7 @@ public:
         {
             return !!(this->Channels & Jafg::ECollisionChannelBits::Pawn);
         }
-        if (Body.GetObjectLayer() == std::to_underlying(Jafg::EPhysicsLayer::Static))
-        {
-            return !!(this->Channels & Jafg::ECollisionChannelBits::Static);
-        }
-        return !!(this->Channels & Jafg::ECollisionChannelBits::Dynamic);
+        return !!(this->Channels & ::GetTraceChannelsOf(static_cast<Jafg::EPhysicsLayer>(Body.GetObjectLayer())));
     }
 
 private:
@@ -955,7 +964,7 @@ bool Jafg::LWorld::LineTraceByChannel(
         }
 
         JPH::Body const& Body{Lock.GetBody()};
-        AActorComponent* Owner{::GetBodyOwner(Body.GetUserData())};
+        AActorComponent* Owner{Jafg::Detail::GetBodyOwner(Body.GetUserData())};
         if (!Owner || !Owner->IsOwningActorValid())
         {
             continue;

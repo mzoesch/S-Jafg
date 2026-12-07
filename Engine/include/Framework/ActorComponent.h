@@ -13,6 +13,7 @@ class AActor;
 class ASceneComponent;
 class AAvatarComponent;
 class APersonaController;
+struct LCharacterSqueeze;
 #if JAFG_WITH_EDITOR
     class WEditorWorldViewer;
 #endif /* JAFG_WITH_EDITOR */
@@ -138,6 +139,14 @@ public:
     //# @param New The controller that possesses the actor from now on. Null if it is no longer possessed.
     //#
     virtual void OnPossessionChanged(APersonaController* Previous, APersonaController* New) {}
+    //#
+    //# Called on every component of an actor (including the hierarchy below the root) whose body squeezes a character,
+    //# in every physics tick while it does (e.g., a closing ramp pushes a character against the hull). The component
+    //# that moves the body decides what happens, e.g., whether a ramp turns around. @see #ACharacterMovementComponent
+    //#
+    virtual void OnSqueezing(LCharacterSqueeze const& Squeeze) {}
+    //# Called on every component of the actor of a squeezed character, in every physics tick while it is.
+    virtual void OnSqueezed(LCharacterSqueeze const& Squeeze) {}
 
 #if JAFG_DO_CHECKS
     NODISCARD FORCEINLINE constexpr bool _check_HasExecutedOnAttach() const noexcept { return this->bHasExecutedOnAttach; }

@@ -9,11 +9,36 @@ namespace Jafg
 {
 
 class AEyeComponent;
+class ACharacterMovementComponent;
 
 namespace Detail
 {
 struct LCharacterMovementProxy;
 } /* ~Namespace Detail */
+
+//#
+//# A character that a moving body pushes against something else, so that it cannot get out of the way (e.g., a closing
+//# ramp pushes it against the hull, a landing ship onto the ground). @see #AActorComponent::OnSqueezing
+//#
+struct LCharacterSqueeze final
+{
+    //# The squeezed character.
+    ACharacterMovementComponent* Character{};
+    //#
+    //# The components of all bodies that take part: Both sides of the squeeze, and what the character is stuck in
+    //# (e.g., the collider of a closing ramp and the collider of the hull). Which one moves depends on the point of
+    //# view (a character carried by a ramp is pushed into the hull), so each one decides for itself.
+    //#
+    TArray<AActorComponent*> Squeezers;
+    //# The deepest penetration of the character into anything. In meters.
+    f32 Depth{};
+    //# How fast the gap between the two sides closes. Zero if the character is only stuck. In meters per second.
+    f32 ClosingSpeed{};
+    //# How long the character has been squeezed, including this tick. In seconds.
+    f32 Duration{};
+    //# Whether the character escaped in this tick (see #ACharacterMovementComponent::SqueezeEscapeTime).
+    bool bEscaped{};
+};
 
 //#
 //# Moves an actor as a character. Backed by a Jolt virtual character: a kinematic capsule that collides and slides
@@ -36,6 +61,12 @@ struct LCharacterMovementProxy;
 //#
 //# While the actor is attached to another actor (#AActor::AttachTo), nothing is simulated. The character follows
 //# the root and does not collide.
+//#
+//# Squeezes: Moving bodies cannot be stopped by a character. If one pushes the character against something else (a
+//# closing ramp against the hull, a landing ship onto the ground), both actors are told in every physics tick (see
+//# #AActorComponent::OnSqueezing and #AActorComponent::OnSqueezed), so that what moves can decide (e.g., a ramp turns
+//# around). If the character is still squeezed or stuck in geometry after #SqueezeEscapeTime, it escapes to the nearest
+//# free spot, or else to where it last stood safely. It never stays inside of anything.
 //#
 DECLARE_JAFG_CLASS()
 class ENGINE_API ACharacterMovementComponent : public AMovementComponent
@@ -240,6 +271,19 @@ public:
     CLASS_FIELD(EditorEditable)
     f32 UpAlignmentRate{ 4.0f };
 
+    //# Two bodies on opposite sides of the character that close in faster than this squeeze it. In meters per second.
+    CLASS_FIELD(EditorEditable)
+    f32 SqueezeMinClosingSpeed{ 0.05f };
+    //# Penetrations deeper than this are squeezes, and stuck in geometry even without a moving body. In meters.
+    CLASS_FIELD(EditorEditable)
+    f32 SqueezePenetration{ 0.05f };
+    //# How long a character is squeezed (or stuck) before it escapes. In seconds.
+    CLASS_FIELD(EditorEditable)
+    f32 SqueezeEscapeTime{ 0.25f };
+    //# How far an escape looks for a free spot. In meters.
+    CLASS_FIELD(EditorEditable)
+    f32 SqueezeEscapeDistance{ 3.0f };
+
 protected:
 
     virtual void SimulateTick(LMovementInput const& Input, f32 Dt) override;
@@ -290,6 +334,17 @@ private:
     //# Cosmetic. Detects whether the grounded feet snapped up or down a step by #Moved in this tick.
     void AccumulateStepSmoothing(LVec3F const& Moved, LVec3F const& GroundVelocity, LVec3F const& Up, f32 Dt) noexcept;
 
+    //# Detects squeezes after a move, tells both actors and escapes. @see #SqueezeEscapeTime
+    void UpdateSqueeze(f32 Dt) noexcept;
+    //# Moves the character to the nearest free spot within #SqueezeEscapeDistance, else to the last safe spot.
+    //# @return Whether it moved.
+    bool EscapeSqueeze(LVec3F const& Push) noexcept;
+    //# Whether the character fits at a location without penetrating anything.
+    NODISCARD bool IsFreeAt(LWorldVec3 const& Location) const noexcept;
+    //# Remembers where the character stands safely (relative to its ground, if that moves).
+    void RememberSafeSpot() noexcept;
+    NODISCARD std::optional<LWorldVec3> GetLastSafeSpot() const noexcept;
+
     struct LSurface final
     {
         LVec3F Normal;
@@ -319,6 +374,7 @@ private:
     f32 MagBootsCooldownRemaining{};
     u32 BaseBodyId{ ~0u };
     LWorldQuat BaseRotation{ maths::identity<LWorldQuat> };
+    f32 SqueezeTime{};
     std::array<f32, 4> CustomState{};
 
     //# ---------- Cached / presentation state ----------
@@ -336,6 +392,13 @@ private:
     bool bHasInterpolationOrigin{};
     LWorldVec3 LastWrittenTranslation{ 0.0f };
     LWorldQuat LastWrittenRotation{ maths::identity<LWorldQuat> };
+    //#
+    //# Where the character last stood safely: Relative to #SafeSpotBodyId if that body moves, else in world space.
+    //# Not part of the snapshots; escapes only fall back to it if no free spot is near.
+    //#
+    LWorldVec3 SafeSpot{ 0.0f };
+    u32 SafeSpotBodyId{ ~0u };
+    bool bHasSafeSpot{};
 
     AEyeComponent* HeadEye{};
 };

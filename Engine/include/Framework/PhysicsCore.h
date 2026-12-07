@@ -50,17 +50,135 @@ SERDE_DECLARE_TRIVIAL_ENUM(EPhysicsMotionQuality, u8,
 #else /* JAFG_PHYSICS_LAYER_BITS != 16 && JAFG_PHYSICS_LAYER_BITS != 32 */
     #error "JAFG_PHYSICS_LAYER_BITS is invalid."
 #endif /* JAFG_PHYSICS_LAYER_BITS != 16 && JAFG_PHYSICS_LAYER_BITS != 32 */
+//#
+//# Determines which other bodies a body collides with (see #ShouldPhysicsLayersCollide).
+//#
+//# Large moving bodies with an inside (e.g., ships) collide twice: Their coarse #Hull (a convex hull) is simulated
+//# against everything large, while their precise #Detail colliders (decks, walls, ramps; see #AColliderComponent)
+//# follow the hull and are only seen by characters and props. So characters can walk into a ship, while asteroids
+//# still bounce off its hull. Large bodies without an inside are just #Dynamic.
+//#
+//#                Static  Dynamic  Hull  Detail  Character  Prop
+//#     Static       -       x       x      -        x        x
+//#     Dynamic      x       x       x      -        x        x
+//#     Hull         x       x       x      -        -        -
+//#     Detail       -       -       -      -        x        x
+//#     Character    x       x       -      x        -        x
+//#     Prop         x       x       -      x        x        x
+//#
 SERDE_DECLARE_TRIVIAL_ENUM(EPhysicsLayer, PhysicsLayerValueType,
+    //# Bodies that do not move (e.g., the ground, stations).
     Static,
+    //# Moving bodies that collide with everything (e.g., asteroids, crates).
     Dynamic,
+    //# The coarse shape of a large moving body that has #Detail colliders (e.g., the convex hull of a ship).
+    Hull,
+    //# Precise shapes that follow a body or a part of it (e.g., the decks and ramps of a ship). Usually kinematic.
+    Detail,
+    //# Characters: The queries of virtual characters and their inner bodies.
+    Character,
+    //# Small moving bodies that are carried around (e.g., a dropped gun). They collide with details, not hulls.
+    Prop,
     Count
     )
 
+//# The trees of the broad phase. Every layer lives in one (see #GetPhysicsBroadPhaseOf).
 SERDE_DECLARE_TRIVIAL_ENUM(EPhysicsBroadPhase, u8,
+    //# #EPhysicsLayer::Static.
     Static,
+    //# #EPhysicsLayer::Dynamic, #EPhysicsLayer::Hull, #EPhysicsLayer::Character and #EPhysicsLayer::Prop.
     Dynamic,
+    //# #EPhysicsLayer::Detail. Only characters and props look into this tree.
+    Detail,
     Count
     )
+
+namespace Detail
+{
+
+NODISCARD constexpr u32 PhysicsLayerBit(EPhysicsLayer Layer) noexcept { return 1u << std::to_underlying(Layer); }
+
+//# The layers that a layer collides with, as bits of #PhysicsLayerBit.
+NODISCARD constexpr u32 GetPhysicsLayerCollisionMask(EPhysicsLayer Layer) noexcept
+{
+    constexpr u32 Static{PhysicsLayerBit(EPhysicsLayer::Static)};
+    constexpr u32 Dynamic{PhysicsLayerBit(EPhysicsLayer::Dynamic)};
+    constexpr u32 Hull{PhysicsLayerBit(EPhysicsLayer::Hull)};
+    constexpr u32 Details{PhysicsLayerBit(EPhysicsLayer::Detail)};
+    constexpr u32 Character{PhysicsLayerBit(EPhysicsLayer::Character)};
+    constexpr u32 Prop{PhysicsLayerBit(EPhysicsLayer::Prop)};
+    switch (Layer)
+    {
+    case EPhysicsLayer::Static:    return Dynamic | Hull | Character | Prop;
+    case EPhysicsLayer::Dynamic:   return Static | Dynamic | Hull | Character | Prop;
+    case EPhysicsLayer::Hull:      return Static | Dynamic | Hull;
+    case EPhysicsLayer::Detail:    return Character | Prop;
+    /* Characters collide with each other through their virtual characters, not through bodies. */
+    case EPhysicsLayer::Character: return Static | Dynamic | Details | Prop;
+    case EPhysicsLayer::Prop:      return Static | Dynamic | Details | Character | Prop;
+    default:                       return 0u;
+    }
+}
+
+} /* ~Namespace Detail */
+
+//# Whether bodies of these layers collide with each other. Symmetric. @see #EPhysicsLayer
+NODISCARD constexpr bool ShouldPhysicsLayersCollide(EPhysicsLayer A, EPhysicsLayer B) noexcept
+{
+    return !!(Detail::GetPhysicsLayerCollisionMask(A) & Detail::PhysicsLayerBit(B));
+}
+
+//# The broad phase tree that bodies of a layer live in.
+NODISCARD constexpr EPhysicsBroadPhase GetPhysicsBroadPhaseOf(EPhysicsLayer Layer) noexcept
+{
+    switch (Layer)
+    {
+    case EPhysicsLayer::Static: return EPhysicsBroadPhase::Static;
+    case EPhysicsLayer::Detail: return EPhysicsBroadPhase::Detail;
+    default:                    return EPhysicsBroadPhase::Dynamic;
+    }
+}
+
+//# Whether bodies of a layer may collide with any body in a broad phase tree.
+NODISCARD constexpr bool ShouldPhysicsLayerCollideWithBroadPhase(EPhysicsLayer Layer, EPhysicsBroadPhase BroadPhase) noexcept
+{
+    for (auto Other{std::to_underlying(EPhysicsLayer::Static)}; Other < std::to_underlying(EPhysicsLayer::Count); ++Other)
+    {
+        if (GetPhysicsBroadPhaseOf(static_cast<EPhysicsLayer>(Other)) == BroadPhase && ShouldPhysicsLayersCollide(Layer, static_cast<EPhysicsLayer>(Other)))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+namespace Detail
+{
+
+//# Compile-time checks of the matrix above.
+consteval bool _check_PhysicsLayerMatrix() noexcept
+{
+    for (auto A{std::to_underlying(EPhysicsLayer::Static)}; A < std::to_underlying(EPhysicsLayer::Count); ++A)
+    {
+        for (auto B{std::to_underlying(EPhysicsLayer::Static)}; B < std::to_underlying(EPhysicsLayer::Count); ++B)
+        {
+            if (ShouldPhysicsLayersCollide(static_cast<EPhysicsLayer>(A), static_cast<EPhysicsLayer>(B))
+                != ShouldPhysicsLayersCollide(static_cast<EPhysicsLayer>(B), static_cast<EPhysicsLayer>(A)))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+static_assert(_check_PhysicsLayerMatrix(), "The physics layer matrix must be symmetric.");
+static_assert(!ShouldPhysicsLayersCollide(EPhysicsLayer::Hull, EPhysicsLayer::Character));
+static_assert(!ShouldPhysicsLayersCollide(EPhysicsLayer::Detail, EPhysicsLayer::Dynamic));
+static_assert(ShouldPhysicsLayerCollideWithBroadPhase(EPhysicsLayer::Character, EPhysicsBroadPhase::Detail));
+static_assert(!ShouldPhysicsLayerCollideWithBroadPhase(EPhysicsLayer::Dynamic, EPhysicsBroadPhase::Detail));
+static_assert(!ShouldPhysicsLayerCollideWithBroadPhase(EPhysicsLayer::Static, EPhysicsBroadPhase::Static));
+
+} /* ~Namespace Detail */
 
 namespace Physx
 {

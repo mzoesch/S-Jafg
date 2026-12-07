@@ -32,6 +32,11 @@ enum struct EVehicle
 //# #Jafg::AEyeComponent (the view while driving) and an #AVehicleInputComponent (the controls). While seated,
 //# the actor of the driver is attached to the vehicle and the controller of the driver possesses the vehicle.
 //#
+//# The vehicle is simulated as the convex hull of its mesh. If the actor has colliders for its details (see
+//# #Jafg::AColliderComponent, e.g., the interior of a ship), the hull is a #Jafg::EPhysicsLayer::Hull: Large bodies
+//# collide with the hull, characters and props with the colliders. Usually the seat is the interaction part (see
+//# #SetInteractionPart), so that the vehicle is entered there.
+//#
 DECLARE_JAFG_CLASS()
 class JGC_API AVehicleComponent : public AInteractableComponent
 {

@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "PhysicsForeignCore.h"
 
+#include <Jolt/Physics/Collision/CollideShape.h>
+
 namespace
 {
 
@@ -36,11 +38,12 @@ public:
     }
 };
 
+//# Characters see what their layer collides with: Details of ships, but not their hulls (see #Jafg::EPhysicsLayer).
 struct query_filters final
 {
     explicit query_filters(JPH::PhysicsSystem const& System) noexcept
-        : BroadPhase{System.GetDefaultBroadPhaseLayerFilter(std::to_underlying(Jafg::EPhysicsLayer::Dynamic))}
-        , Object{System.GetDefaultLayerFilter(std::to_underlying(Jafg::EPhysicsLayer::Dynamic))}
+        : BroadPhase{System.GetDefaultBroadPhaseLayerFilter(std::to_underlying(Jafg::EPhysicsLayer::Character))}
+        , Object{System.GetDefaultLayerFilter(std::to_underlying(Jafg::EPhysicsLayer::Character))}
     {
     }
 
@@ -89,6 +92,69 @@ inline constexpr f32 SeparationSpeed{ 0.1f };
 inline constexpr f32 StepHeightTolerance{ 0.02f };
 //# Height changes per tick that exceed what the steepest walkable slope explains by this much are steps.
 inline constexpr f32 StepDetectionThreshold{ 0.02f };
+
+//# Finds whether a shape penetrates anything deeper than a tolerance.
+class penetration_collector final : public JPH::CollideShapeCollector
+{
+public:
+
+    explicit penetration_collector(f32 InTolerance) noexcept : Tolerance{InTolerance} {}
+
+    virtual void AddHit(JPH::CollideShapeResult const& Result) override
+    {
+        if (Result.mPenetrationDepth > this->Tolerance)
+        {
+            this->bPenetrates = true;
+            this->ForceEarlyOut();
+        }
+    }
+
+    f32 Tolerance;
+    bool bPenetrates{};
+};
+
+//# Every component of the actor, including the hierarchy below the root.
+void NotifySqueeze(Jafg::ASceneComponent& Comp, Jafg::LCharacterSqueeze const& Squeeze, bool bSqueezing)
+{
+    if (bSqueezing)
+    {
+        Comp.OnSqueezing(Squeeze);
+    }
+    else
+    {
+        Comp.OnSqueezed(Squeeze);
+    }
+    /* Indices, because components may be emplaced by the callbacks. */
+    for (std::size_t Idx{0}; Idx < Comp.GetChildren().size(); ++Idx)
+    {
+        ::NotifySqueeze(*Comp.GetChildren()[Idx], Squeeze, bSqueezing);
+    }
+}
+
+void NotifySqueeze(Jafg::AActor& Actor, Jafg::LCharacterSqueeze const& Squeeze, bool bSqueezing)
+{
+    for (std::size_t Idx{0}; Idx < Actor.GetComponents().size(); ++Idx)
+    {
+        Jafg::AActorComponent& Comp{*Actor.GetComponents()[Idx]};
+        if (auto* Scene{Comp.As<Jafg::ASceneComponent>()})
+        {
+            ::NotifySqueeze(*Scene, Squeeze, bSqueezing);
+        }
+        else if (bSqueezing)
+        {
+            Comp.OnSqueezing(Squeeze);
+        }
+        else
+        {
+            Comp.OnSqueezed(Squeeze);
+        }
+    }
+}
+
+//# Penetrations below this do not block an escape spot. In meters.
+inline constexpr f32 EscapePenetrationTolerance{ 0.01f };
+//# Opposite contacts squeeze. Their normals are at least this far apart (cosine, ~120 degrees).
+inline constexpr f32 SqueezeOppositeDot{ -0.5f };
 
 } /* ~Namespace <Anonymous> */
 
@@ -250,6 +316,7 @@ void Jafg::ACharacterMovementComponent::Teleport(LWorldVec3 const& Location, std
 
     this->StepSmoothingOffset = 0.0f;
     this->bHasInterpolationOrigin = false;
+    this->SqueezeTime = 0.0f;
     this->UpdatePresentation(0.0f);
 }
 
@@ -281,6 +348,7 @@ Jafg::LMovementSnapshot Jafg::ACharacterMovementComponent::CaptureSnapshot() con
     Result.MagBootsCooldown = this->MagBootsCooldownRemaining;
     Result.BaseBodyId = this->BaseBodyId;
     Result.BaseRotation = this->BaseRotation;
+    Result.SqueezeTime = this->SqueezeTime;
     Result.Custom = this->CustomState;
     return Result;
 }
@@ -557,7 +625,17 @@ void Jafg::ACharacterMovementComponent::SimulateTick(LMovementInput const& Input
         }
 
         UpdateGravity = bMagnetic ? -Up * this->MagBootsAdhesion : Gravity;
-        Velocity += UpdateGravity * Dt;
+        /*
+         * Walkable ground carries the weight. Gravity in the velocity would not press the character into a slope: The
+         * collide and slide only removes the part of the velocity into the ground, and the rest slides the character
+         * down the slope. Standing still is still standing (contacts that the character does not move away from
+         * support it), and the bodies below are still pushed down (#UpdateGravity). Magnetic boots pull towards their
+         * surface, and a jump keeps its first tick of gravity.
+         */
+        if (bMagnetic || bJumped)
+        {
+            Velocity += UpdateGravity * Dt;
+        }
         break;
     }
     case EMovementMode::Falling:
@@ -808,6 +886,10 @@ void Jafg::ACharacterMovementComponent::SimulateTick(LMovementInput const& Input
         }
         this->SetMovementMode(Next);
     }
+
+    //# ---------- Squeezes ----------
+
+    this->UpdateSqueeze(Dt);
 }
 
 void Jafg::ACharacterMovementComponent::RestoreSnapshot(LMovementSnapshot const& Snapshot)
@@ -831,6 +913,7 @@ void Jafg::ACharacterMovementComponent::RestoreSnapshot(LMovementSnapshot const&
     this->MagBootsCooldownRemaining = Snapshot.MagBootsCooldown;
     this->BaseBodyId = Snapshot.BaseBodyId;
     this->BaseRotation = Snapshot.BaseRotation;
+    this->SqueezeTime = Snapshot.SqueezeTime;
     this->CustomState = Snapshot.Custom;
 
     query_filters const Filters{this->Proxy->Subsystem.PhysicsSystem};
@@ -1058,7 +1141,7 @@ void Jafg::ACharacterMovementComponent::CreateCharacter()
     /* Procedural meshes are full of internal edges. */
     Settings->mEnhancedInternalEdgeRemoval = true;
     Settings->mInnerBodyShape = this->Proxy->StandingInnerShape;
-    Settings->mInnerBodyLayer = std::to_underlying(EPhysicsLayer::Dynamic);
+    Settings->mInnerBodyLayer = std::to_underlying(EPhysicsLayer::Character);
 
     u64 const UserData{::CharacterUserDataTag | static_cast<u64>(reinterpret_cast<std::uintptr_t>(this))};
     auto& Character{*(this->Proxy->Character = new JPH::CharacterVirtual{
@@ -1383,4 +1466,256 @@ bool Jafg::ACharacterMovementComponent::CanSprintTowards(LVec3F const& Axes) con
         || (this->bCanSprintBackward && -Forward >= MinCos)
         || (this->bCanSprintRight    &&  Right   >= MinCos)
         || (this->bCanSprintLeft     && -Right   >= MinCos);
+}
+
+void Jafg::ACharacterMovementComponent::UpdateSqueeze(f32 Dt) noexcept
+{
+    check(this->Proxy)
+    auto& Character{*this->Proxy->Character};
+    LVec3F const Velocity{::FromJolt(Character.GetLinearVelocity())};
+
+    struct LSolid final
+    {
+        LVec3F Normal;
+        //# How fast the contact moves into the character, relative to it.
+        f32 ClosingSpeed;
+        f32 Depth;
+        u64 UserData;
+        bool bInvolved;
+    };
+    TArray<LSolid> Solids;
+    f32 Depth{};
+    for (JPH::CharacterContact const& Contact: Character.GetActiveContacts())
+    {
+        /* Other characters give way on their own. */
+        if (!Contact.mHadCollision || Contact.mWasDiscarded || Contact.mIsSensorB || Contact.mCharacterB)
+        {
+            continue;
+        }
+        LVec3F const Normal{::FromJolt(Contact.mContactNormal)};
+        Solids.push_back(LSolid{
+            .Normal = Normal,
+            .ClosingSpeed = maths::dot(::FromJolt(Contact.mLinearVelocity) - Velocity, Normal),
+            .Depth = -Contact.mDistance,
+            .UserData = Contact.mUserData,
+            .bInvolved = false,
+            });
+        Depth = maths::max(Depth, -Contact.mDistance);
+    }
+
+    /*
+     * Squeezed: Two contacts on opposite sides close in, so the character cannot give way (the velocity of the
+     * character cancels out, so a character that moves with a ship is not squeezed by it). Or the character is deep
+     * inside of something, because it could not give way before.
+     */
+    f32 ClosingSpeed{};
+    LVec3F Push{0.0f};
+    for (std::size_t A{0}; A < Solids.size(); ++A)
+    {
+        for (std::size_t B{A + 1}; B < Solids.size(); ++B)
+        {
+            if (maths::dot(Solids[A].Normal, Solids[B].Normal) > ::SqueezeOppositeDot)
+            {
+                continue;
+            }
+            if (f32 const Gap{Solids[A].ClosingSpeed + Solids[B].ClosingSpeed}; Gap > this->SqueezeMinClosingSpeed)
+            {
+                Solids[A].bInvolved = Solids[B].bInvolved = true;
+                if (Gap > ClosingSpeed)
+                {
+                    ClosingSpeed = Gap;
+                    Push = Solids[A].ClosingSpeed > Solids[B].ClosingSpeed ? Solids[A].Normal : Solids[B].Normal;
+                }
+            }
+        }
+    }
+    bool const bStuck{Depth > this->SqueezePenetration};
+    if (bStuck)
+    {
+        for (LSolid& Solid: Solids)
+        {
+            Solid.bInvolved |= Solid.Depth > ::EscapePenetrationTolerance;
+        }
+    }
+
+    if (!bStuck && ClosingSpeed <= 0.0f)
+    {
+        this->SqueezeTime = 0.0f;
+        if (Depth <= ::EscapePenetrationTolerance && IsGroundedMovementMode(this->GetMovementMode()) && this->IsOnGround())
+        {
+            this->RememberSafeSpot();
+        }
+        return;
+    }
+
+    this->SqueezeTime += Dt;
+    LCharacterSqueeze Squeeze{
+        .Character = this,
+        .Squeezers = {},
+        .Depth = Depth,
+        .ClosingSpeed = ClosingSpeed,
+        .Duration = this->SqueezeTime,
+        };
+    for (LSolid const& Solid: Solids)
+    {
+        if (AActorComponent* Owner{Solid.bInvolved ? Detail::GetBodyOwner(Solid.UserData) : nullptr}; Owner && !algo::contains(Squeeze.Squeezers, Owner))
+        {
+            Squeeze.Squeezers.push_back(Owner);
+        }
+    }
+
+    if (this->SqueezeTime >= this->SqueezeEscapeTime)
+    {
+        Squeeze.bEscaped = this->EscapeSqueeze(Push);
+        if (Squeeze.bEscaped)
+        {
+            this->SqueezeTime = 0.0f;
+        }
+    }
+
+    if (this->IsReplaying())
+    {
+        return;
+    }
+
+    /* Every actor once. */
+    TArray<AActor*> Actors;
+    for (AActorComponent* Squeezer: Squeeze.Squeezers)
+    {
+        if (Squeezer->IsOwningActorValid() && &Squeezer->GetOwningActor() != &this->GetOwningActor() && !algo::contains(Actors, &Squeezer->GetOwningActor()))
+        {
+            Actors.push_back(&Squeezer->GetOwningActor());
+        }
+    }
+    LOG_VERBOSE(LogMovement, "[{}]: Squeezed for [{:.2f}] s by [{}] components of [{}] actors: depth [{:.3f}] m, closing at [{:.2f}] m/s{}."
+        , this->GetOwningActor().GetNameAsString(), Squeeze.Duration, Squeeze.Squeezers.size(), Actors.size(), Squeeze.Depth, Squeeze.ClosingSpeed
+        , Squeeze.bEscaped ? ", escaped" : ""
+        )
+    for (AActor* Actor: Actors)
+    {
+        ::NotifySqueeze(*Actor, Squeeze, true);
+    }
+    ::NotifySqueeze(this->GetOwningActor(), Squeeze, false);
+}
+
+bool Jafg::ACharacterMovementComponent::EscapeSqueeze(LVec3F const& Push) noexcept
+{
+    check(this->Proxy)
+    auto& Character{*this->Proxy->Character};
+    LWorldVec3 const Origin{::FromJoltR(Character.GetPosition())};
+    LVec3F const Up{::FromJolt(Character.GetUp())};
+
+    /* Out of the way of what pushes first, then up, then sideways, down last. */
+    TArray<LVec3F> Directions;
+    if (maths::squared_magnitude(Push) > 0.0f)
+    {
+        Directions.push_back(maths::normalize(Push));
+    }
+    Directions.push_back(Up);
+    LVec3F const Side{Movement::NormalizeOr(maths::cross(Up, maths::abs(Up.x) < 0.9f ? LVec3F{1.0f, 0.0f, 0.0f} : LVec3F{0.0f, 0.0f, 1.0f}), LVec3F{1.0f, 0.0f, 0.0f})};
+    for (int Idx{0}; Idx < 8; ++Idx)
+    {
+        Directions.push_back(maths::angle_axis(maths::radians(45.0f * static_cast<f32>(Idx)), Up) * Side);
+    }
+    Directions.push_back(-Up);
+
+    auto const MoveTo{[&](LWorldVec3 const& Where, LStringView How)
+    {
+        LOG_VERBOSE(LogMovement, "[{}]: Escaping a squeeze {} by [{:.2f}] m."
+            , this->GetOwningActor().GetNameAsString(), How, maths::magnitude(Where - Origin))
+        Character.SetPosition(::ToJoltR(Where));
+        Character.SetLinearVelocity(JPH::Vec3::sZero());
+        query_filters const Filters{this->Proxy->Subsystem.PhysicsSystem};
+        Character.RefreshContacts(Filters.BroadPhase, Filters.Object, Filters.Body, Filters.Shape, this->Proxy->Subsystem.TempAllocator);
+        this->StepSmoothingOffset = 0.0f;
+        this->bHasInterpolationOrigin = false;
+    }};
+
+    /* The nearest free spot. */
+    for (f32 const Distance: {0.25f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 8.0f})
+    {
+        if (Distance > this->SqueezeEscapeDistance)
+        {
+            break;
+        }
+        for (LVec3F const& Direction: Directions)
+        {
+            if (LWorldVec3 const Where{Origin + LWorldVec3{Direction} * Distance}; this->IsFreeAt(Where))
+            {
+                MoveTo(Where, "to the nearest free spot");
+                return true;
+            }
+        }
+    }
+
+    if (std::optional<LWorldVec3> const Safe{this->GetLastSafeSpot()}; Safe && this->IsFreeAt(*Safe))
+    {
+        MoveTo(*Safe, "to where it last stood");
+        return true;
+    }
+
+    if (!this->IsReplaying())
+    {
+        LOG_WARNING(LogMovement, "[{}]: Found no free spot to escape a squeeze to.", this->GetOwningActor().GetNameAsString())
+    }
+    return false;
+}
+
+bool Jafg::ACharacterMovementComponent::IsFreeAt(LWorldVec3 const& Location) const noexcept
+{
+    check(this->Proxy)
+    auto const& Character{*this->Proxy->Character};
+    query_filters const Filters{this->Proxy->Subsystem.PhysicsSystem};
+    ::penetration_collector Collector{::EscapePenetrationTolerance};
+    Character.CheckCollision(::ToJoltR(Location), Character.GetRotation(), JPH::Vec3::sZero(), 0.0f, Character.GetShape()
+        , ::ToJoltR(Location), Collector, Filters.BroadPhase, Filters.Object, Filters.Body, Filters.Shape);
+    return !Collector.bPenetrates;
+}
+
+void Jafg::ACharacterMovementComponent::RememberSafeSpot() noexcept
+{
+    check(this->Proxy)
+    auto const& Character{*this->Proxy->Character};
+    LWorldVec3 const Position{::FromJoltR(Character.GetPosition())};
+    JPH::BodyID const Ground{Character.GetGroundBodyID()};
+    JPH::BodyInterface const& Interface{this->Proxy->Subsystem.PhysicsSystem.GetBodyInterfaceNoLock()};
+
+    this->bHasSafeSpot = true;
+    if (!Ground.IsInvalid() && Interface.IsAdded(Ground) && Interface.GetMotionType(Ground) != JPH::EMotionType::Static)
+    {
+        /* Moving ground: Relative to it, so that the spot moves with it (e.g., the deck of a ship). */
+        JPH::RVec3 BodyPosition;
+        JPH::Quat BodyRotation;
+        Interface.GetPositionAndRotation(Ground, BodyPosition, BodyRotation);
+        this->SafeSpot = maths::inverse(::FromJolt(BodyRotation)) * (Position - ::FromJoltR(BodyPosition));
+        this->SafeSpotBodyId = Ground.GetIndexAndSequenceNumber();
+        return;
+    }
+    this->SafeSpot = Position;
+    this->SafeSpotBodyId = ~0u;
+}
+
+std::optional<LWorldVec3> Jafg::ACharacterMovementComponent::GetLastSafeSpot() const noexcept
+{
+    check(this->Proxy)
+    if (!this->bHasSafeSpot)
+    {
+        return {};
+    }
+    if (this->SafeSpotBodyId == ~0u)
+    {
+        return this->SafeSpot;
+    }
+
+    JPH::BodyID const Ground{this->SafeSpotBodyId};
+    JPH::BodyInterface const& Interface{this->Proxy->Subsystem.PhysicsSystem.GetBodyInterfaceNoLock()};
+    if (!Interface.IsAdded(Ground))
+    {
+        /* The ground is gone. */
+        return {};
+    }
+    JPH::RVec3 BodyPosition;
+    JPH::Quat BodyRotation;
+    Interface.GetPositionAndRotation(Ground, BodyPosition, BodyRotation);
+    return ::FromJoltR(BodyPosition) + ::FromJolt(BodyRotation) * this->SafeSpot;
 }

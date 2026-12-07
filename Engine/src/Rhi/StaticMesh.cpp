@@ -268,6 +268,7 @@ Jafg::LStaticMesh::EResult Jafg::LStaticMesh::BringToState(EStaticMeshState Stat
            (State & EStaticMeshStateBits::Host)
         || ((State & EStaticMeshStateBits::Device) && !this->IsOnDevice())
         || ((State & EStaticMeshStateBits::Convex) && !this->HasConvex())
+        || ((State & EStaticMeshStateBits::Triangles) && !this->HasTraceGeometry())
         };
 
     if (bNeedsHost && !bWasOnHost)
@@ -280,6 +281,10 @@ Jafg::LStaticMesh::EResult Jafg::LStaticMesh::BringToState(EStaticMeshState Stat
     if ((State & EStaticMeshStateBits::Convex) && !this->HasConvex())
     {
         this->ReloadConvex();
+    }
+    if ((State & EStaticMeshStateBits::Triangles) && !this->HasTraceGeometry())
+    {
+        this->BuildTraceGeometry();
     }
     if ((State & EStaticMeshStateBits::Device) && !this->IsOnDevice())
     {

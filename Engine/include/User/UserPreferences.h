@@ -455,6 +455,12 @@ public:
     //# ---------- Physics Visualization ----------
 
     CLASS_FIELD(Config)
+    //#
+    //# Only the bodies whose bounds come this close to the eye are drawn, in meters. Zero: All bodies. Dense meshes
+    //# make many lines (three per triangle), and lines over the limit of the debug drawer are not drawn.
+    //#
+    TPreference<f32> EditorVisualizeBodiesRadius{ 30.0f };
+    CLASS_FIELD(Config)
     //# Draw the GetSupport() function, used for convex collision detection.
     TPreference<bool> EditorVisualizeGetSupportFunction;
     CLASS_FIELD(Config)

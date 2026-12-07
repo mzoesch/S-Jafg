@@ -45,6 +45,11 @@ public:
     //# the step. Only calls #OnValueChanged if #bCallEvent.
     //#
     void SetValue(f64 InValue, bool bCallEvent = false);
+    //#
+    //# Changes the bounds, e.g., to the length of another clip. The value is clamped into them. Does not call
+    //# #OnValueChanged. #InMinimum must be smaller than #InMaximum.
+    //#
+    void SetRange(f64 InMinimum, f64 InMaximum);
 
     EVENT_DECL(OnValueChanged, void(f64 Value))
 

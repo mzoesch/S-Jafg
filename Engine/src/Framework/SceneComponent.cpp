@@ -126,3 +126,17 @@ void Jafg::ASceneComponent::_TickHierarchy(f32 Dt)
         this->Children[Idx]->_TickHierarchy(Dt);
     }
 }
+
+void Jafg::ASceneComponent::_PhysicsTickHierarchy(f32 Dt, bool bFollowup)
+{
+    if (this->bPhysicsTick)
+    {
+        STAT_CUSTOM_ZONE_FMT("PhysicsTick{}", this->GetNameAsString())
+        this->ParentPhysicsTick(Dt, bFollowup);
+    }
+    /* Indices, because components may be emplaced while ticking. */
+    for (std::size_t Idx{0}; Idx < this->Children.size(); ++Idx)
+    {
+        this->Children[Idx]->_PhysicsTickHierarchy(Dt, bFollowup);
+    }
+}

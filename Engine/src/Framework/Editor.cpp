@@ -2213,7 +2213,12 @@ void Jafg::WEditorWorldViewer::OnPostWorldDrawImpl(LRenderInfo const& Info, APer
             {
                 STAT_CUSTOM_ZONE_FMT("DrawPhysicsBodies{}", this->GetNameAsString())
                 physx::debug_renderer::get()->PrepareFrame(Eye, Comp);
-                Ctrl.GetWorld().GetWorldGlobalPhysicsSystem()->DrawBodies(DrawSettings, physx::debug_renderer::get(), {});
+                f32 const Radius{*Prefs.EditorVisualizeBodiesRadius};
+                physx::body_radius_draw_filter const Filter{
+                      JPH::Vec3{static_cast<f32>(Eye.translation.x), static_cast<f32>(Eye.translation.y), static_cast<f32>(Eye.translation.z)}
+                    , Radius
+                    };
+                Ctrl.GetWorld().GetWorldGlobalPhysicsSystem()->DrawBodies(DrawSettings, physx::debug_renderer::get(), Radius > 0.0f ? &Filter : nullptr);
             }
         }
     }

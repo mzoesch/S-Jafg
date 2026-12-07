@@ -131,8 +131,14 @@ public:
     NODISCARD ENGINE_API LAnimationClip const* GetCurrentClip() const noexcept;
     //# The time of the current clip in seconds. Zero if there is none.
     NODISCARD ENGINE_API f32 GetCurrentTime() const noexcept;
+    //# Moves the current clip to a time in seconds (clamped to the clip; wrapped if it loops). E.g., to scrub it.
+    ENGINE_API void SetCurrentTime(f32 Time) noexcept;
+    //# The rate of the current clip. Zero if there is none.
+    NODISCARD ENGINE_API f32 GetCurrentRate() const noexcept;
     //# Change the rate of the current clip without restarting it.
     ENGINE_API void SetCurrentRate(f32 Rate) noexcept;
+    //# Whether the current clip loops. False if there is none.
+    NODISCARD ENGINE_API bool IsCurrentClipLooping() const noexcept;
     //# Whether the current clip does not loop and reached its end.
     NODISCARD ENGINE_API bool HasCurrentClipFinished() const noexcept;
     NODISCARD FORCEINLINE bool IsPlaying() const noexcept { return !this->Layers.empty(); }

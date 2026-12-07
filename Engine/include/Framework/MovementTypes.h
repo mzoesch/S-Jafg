@@ -156,6 +156,8 @@ struct LMovementSnapshot final
     //# Physics body that the character stands on. Used to follow the rotation of moving bases (e.g., ships).
     u32 BaseBodyId{ ~0u };
     LWorldQuat BaseRotation{ maths::identity<LWorldQuat> };
+    //# How long the character has been squeezed. @see #ACharacterMovementComponent::SqueezeEscapeTime
+    f32 SqueezeTime{};
     //# Free for subclasses (e.g., jetpack fuel). Must be deterministic for prediction.
     std::array<f32, 4> Custom{};
 

@@ -64,7 +64,16 @@ public:
         LWorldLine3 Value;
         LWorldLine3 const* operator->() const noexcept { return &this->Value; }
     };
-    void AddLine(LineCreateInfo Line) noexcept { this->IncomingLines.emplace_back(std::move(Line)); }
+    //# Lines over #MaxLineCount are dropped (and logged), e.g., the triangles of dense meshes in physics visualization.
+    void AddLine(LineCreateInfo Line) noexcept
+    {
+        if (this->IncomingLines.size() >= MaxLineCount)
+        {
+            ++this->DroppedLineCount;
+            return;
+        }
+        this->IncomingLines.emplace_back(std::move(Line));
+    }
 
     struct RayCreateInfo final
     {
@@ -129,6 +138,11 @@ private:
     mutable TArray<AabbCreateInfo> Aabbs;
     mutable TArray<SphereCreateInfo> Spheres;
     mutable TArray<TextCreateInfo> Texts;
+
+    //# Lines that did not fit since the last render. @see #AddLine
+    mutable u64 DroppedLineCount{};
+    //# Whether dropped lines were logged. Only once until everything fits again.
+    mutable bool bLoggedDroppedLines{};
 
     LMaterialInstanceRef RayInstance;
     rhi::frame_array<rhi::mapped_device_buffer> RayBuffers;

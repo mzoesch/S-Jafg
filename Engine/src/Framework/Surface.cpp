@@ -82,13 +82,32 @@ void Jafg::LSurfaceBase::UpdateKeyState(LRawInput const& InRawInput)
 
     if (auto It{algo::find(this->RawInputs, InRawInput.PhysicalKey, &LRawInput::PhysicalKey)}; It != this->RawInputs.end())
     {
+        /* Whether the key is down after this event decides whether it survives the decay. @see #PressedAgainKeys */
+        if ((InRawInput.State & (ERawInputStateBits::Press|ERawInputStateBits::Repeat)) != ERawInputStateBits::Identity
+            && (It->State & ERawInputStateBits::Release) != ERawInputStateBits::Identity)
+        {
+            if (!algo::contains(this->PressedAgainKeys, InRawInput.PhysicalKey))
+            {
+                this->PressedAgainKeys.push_back(InRawInput.PhysicalKey);
+            }
+        }
+        else if ((InRawInput.State & ERawInputStateBits::Release) != ERawInputStateBits::Identity)
+        {
+            std::erase(this->PressedAgainKeys, InRawInput.PhysicalKey);
+        }
+
         It->Mods = InRawInput.Mods;
         It->Value = InRawInput.Value;
         It->State |= InRawInput.State;
     }
     else
     {
-        this->RawInputs.emplace_back(InRawInput);
+        LRawInput& Added{this->RawInputs.emplace_back(InRawInput)};
+        /* The platform only repeats keys that are down, even if their press was not seen. */
+        if (Added.State == ERawInputStateBits::Repeat)
+        {
+            Added.State |= ERawInputStateBits::Hold;
+        }
     }
 
     return;
@@ -102,13 +121,6 @@ void Jafg::LSurfaceBase::DecayInputs()
 
         check(Input.PhysicalKey != LPhysicalKey{})
         check(Input.State != ERawInputStateBits::Identity)
-#if !JAFG_DO_CHECKS
-        if (Input.State == ERawInputStateBits::Identity) // TODO: Currently this check sometimes triggers. We have to figure out why. Then we can remove this if statement.
-        {
-            It = this->RawInputs.erase(It);
-            continue;
-        }
-#endif /* !JAFG_DO_CHECKS */
 
         if (Input.PhysicalKey.IsAnyLogicalOf(
               ELogicalKey::MouseX, ELogicalKey::MouseY
@@ -144,12 +156,22 @@ void Jafg::LSurfaceBase::DecayInputs()
 
         if (Input.State & ERawInputStateBits::Release)
         {
+            /* Released, but pressed again within the same frame. Still down. */
+            if (algo::contains(this->PressedAgainKeys, Input.PhysicalKey))
+            {
+                Input.State &= ~ERawInputStateFlags{ERawInputStateBits::Release};
+                Input.State |= ERawInputStateBits::Hold;
+                ++It;
+                continue;
+            }
+
             It = this->RawInputs.erase(It);
             continue;
         }
 
         ++It;
     }
+    this->PressedAgainKeys.clear();
 
     return;
 }

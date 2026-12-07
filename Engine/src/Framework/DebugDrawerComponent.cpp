@@ -149,8 +149,25 @@ void Jafg::ADebugDrawerComponent::RenderRays(LActorRenderInfo const& Info) const
         }
     }
 
+    /* Lines that do not fit are dropped. Logged once until everything fits again. */
+    auto const ReportDropped{[this](u64 DroppedCount)
+    {
+        if (DroppedCount == 0)
+        {
+            this->bLoggedDroppedLines = false;
+        }
+        else if (!this->bLoggedDroppedLines)
+        {
+            this->bLoggedDroppedLines = true;
+            LOG_WARNING(LogRhi, "Dropped [{}] debug lines over the limit of [{}]. E.g., lower EditorVisualizeBodiesRadius."
+                , DroppedCount, MaxLineCount)
+        }
+    }};
+    u64 DroppedCount{std::exchange(this->DroppedLineCount, 0)};
+
     if (this->Lines.empty() && this->Rays.empty() && this->Aabbs.empty() && this->Spheres.empty())
     {
+        ReportDropped(DroppedCount);
         return;
     }
 
@@ -210,6 +227,13 @@ void Jafg::ADebugDrawerComponent::RenderRays(LActorRenderInfo const& Info) const
             }
         }
     });
+
+    if (DeviceRays->size() > MaxLineCount)
+    {
+        DroppedCount += DeviceRays->size() - MaxLineCount;
+        DeviceRays->erase(DeviceRays->begin() + static_cast<std::ptrdiff_t>(MaxLineCount), DeviceRays->end());
+    }
+    ReportDropped(DroppedCount);
 
     DeviceRays.upload_and_update(Info.Frontend.Vk_GetDevice(), *Set, DebugLinesIndex, this->RayBuffers[Info.Frame]);
     UBO::ViewProj{Info.WorldData.Proj * Info.WorldData.View}.upload_and_update(Info.Frontend.Vk_GetDevice(), *Set, ViewProjIndex, this->RayViewBuffers[Info.Frame]);

@@ -165,6 +165,7 @@ std::optional<Jgc::LInteractionTarget> Jgc::ACharacterInputComponent::TraceInter
     Params.IgnoredActors.emplace_back(&this->GetOwningActor());
     LWorldVec3 const Begin{Eye.translation};
     LWorldVec3 const End{Begin + LWorldVec3{Ray.direction} * static_cast<LWorldReal>(this->InteractionTraceLength)};
+    /* Not the hulls: The parts inside (e.g., the seat of a ship) are what is pointed at. */
     if (!this->GetWorld().LineTraceByChannel(&Hits, Begin, End
         , Jafg::ECollisionChannelBits::Static | Jafg::ECollisionChannelBits::Dynamic | Jafg::ECollisionChannelBits::Pawn
         , Params
@@ -175,7 +176,7 @@ std::optional<Jgc::LInteractionTarget> Jgc::ACharacterInputComponent::TraceInter
 
     /* The closest hit blocks everything behind it. */
     Jafg::LHitResult const& Hit{Hits.front()};
-    auto* Interactable{Hit.Actor.GetComponent<AInteractableComponent>()};
+    auto* Interactable{AInteractableComponent::FindForHit(Hit.Actor, Hit.Component)};
     if (!Interactable)
     {
         return {};

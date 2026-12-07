@@ -474,7 +474,7 @@ bool PrepareRecreation(JPH::BodyInterface& Interface, Jafg::ARigidComponent& Com
 //# @see Jafg::Detail::CharacterBodyUserDataTag
 NODISCARD u64 MakeBodyUserData(Jafg::ARigidComponent& Comp) noexcept
 {
-    u64 const Result{reinterpret_cast<u64>(&Comp)};
+    u64 const Result{reinterpret_cast<u64>(static_cast<Jafg::AActorComponent*>(&Comp))};
     check((Result & Jafg::Detail::CharacterBodyUserDataTag) == 0)
     return Result;
 }

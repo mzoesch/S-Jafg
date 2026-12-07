@@ -73,9 +73,14 @@ void Jafg::AActor::PhysicsTick(f32 Dt, bool bFollowup)
 {
     check(this->bLives && !this->_IsGarbage())
     check(this->bCanEverPhysicsTick && this->ShouldPhysicsTick())
-    for (auto& Comp: this->Components)
+    for (std::size_t Idx{0}; Idx < this->Components.size(); ++Idx)
     {
-        if (Comp->bPhysicsTick)
+        auto& Comp{this->Components[Idx]};
+        if (auto* Scene{Comp->As<ASceneComponent>()})
+        {
+            Scene->_PhysicsTickHierarchy(Dt, bFollowup);
+        }
+        else if (Comp->bPhysicsTick)
         {
             STAT_CUSTOM_ZONE_FMT("PhysicsTick{}", Comp->GetNameAsString())
             Comp->ParentPhysicsTick(Dt, bFollowup);

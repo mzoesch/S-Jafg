@@ -200,9 +200,16 @@ private:
     //# The current raw inputs.
     //# - ERawInputStateBits::Press decay after one frame to ERawInputStateBits::Hold.
     //# - ERawInputStateBits::Repeat decay after one frame.
-    //# - ERawInputStateBits::Release will result in the removal of the key from this array after one frame.
+    //# - ERawInputStateBits::Release will result in the removal of the key from this array after one frame. Unless
+    //#   the key was pressed again after it within the same frame (see #PressedAgainKeys).
     //#
     TArray<LRawInput> RawInputs;
+    //#
+    //# The keys that were released and then pressed again since the last decay. The events of a frame are merged
+    //# into one state, so their order is lost: Such a key has the same state as one that was pressed and then
+    //# released (a tap). But it is still down, and the platform goes on to repeat it.
+    //#
+    TArray<LPhysicalKey> PressedAgainKeys;
     //# The current frame raw inputs that are still unconsumed.
     TArray<LRawInput> UnconsumedInputs;
 

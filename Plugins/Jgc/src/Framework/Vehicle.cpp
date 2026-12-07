@@ -9,6 +9,29 @@
 #include "Framework/PhysicsBody.h"
 #include "Framework/PhysicsSystem.h"
 #include "Framework/StaticMeshComponent.h"
+#include "Framework/ColliderComponent.h"
+
+namespace
+{
+
+//# Whether a collider for the details of a vehicle is below #Comp.
+NODISCARD bool HasColliders(Jafg::ASceneComponent const& Comp) noexcept
+{
+    for (auto const& Child: Comp.GetChildren())
+    {
+        if (auto const* Collider{Jafg::DynamicCast<Jafg::AColliderComponent>(&*Child)}; Collider && Collider->GetPhysicsLayer() == Jafg::EPhysicsLayer::Detail)
+        {
+            return true;
+        }
+        if (::HasColliders(*Child))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+} /* ~Namespace <Anonymous> */
 
 void Jgc::AVehicleComponent::OnAttach(Jafg::AActor& Owner)
 {
@@ -23,7 +46,8 @@ void Jgc::AVehicleComponent::OnAttach(Jafg::AActor& Owner)
             auto& Rigid{this->GetRigidComponent()};
             check(!Rigid.IsAddedToSimulation())
             Rigid.SetPhysicsMotion(Jafg::EPhysicsMotion::Dynamic);
-            Rigid.SetPhysicsLayer(Jafg::EPhysicsLayer::Dynamic);
+            /* With colliders, characters and props collide with those instead (e.g., to walk inside). */
+            Rigid.SetPhysicsLayer(::HasColliders(Rigid) ? Jafg::EPhysicsLayer::Hull : Jafg::EPhysicsLayer::Dynamic);
             Rigid.MakeConvex(this->GetMutableVehicleMesh().GetMutableMesh());
             Rigid.AddToSimulation(Jafg::ESimulationAddingBehavior::Activate);
 

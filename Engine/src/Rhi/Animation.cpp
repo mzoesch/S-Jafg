@@ -275,12 +275,44 @@ f32 Jafg::LAnimationPlayer::GetCurrentTime() const noexcept
     return this->Layers.empty() ? 0.0f : this->Layers.back().Time;
 }
 
+void Jafg::LAnimationPlayer::SetCurrentTime(f32 Time) noexcept
+{
+    if (this->Layers.empty() || !this->Layers.back().Clip)
+    {
+        return;
+    }
+    LLayer& Current{this->Layers.back()};
+    f32 const Duration{Current.Clip->Duration};
+    if (Current.bLoop && Duration > 0.0f)
+    {
+        Current.Time = std::fmod(Time, Duration);
+        if (Current.Time < 0.0f)
+        {
+            Current.Time += Duration;
+        }
+    }
+    else
+    {
+        Current.Time = maths::clamp(Time, 0.0f, Duration);
+    }
+}
+
+f32 Jafg::LAnimationPlayer::GetCurrentRate() const noexcept
+{
+    return this->Layers.empty() ? 0.0f : this->Layers.back().Rate;
+}
+
 void Jafg::LAnimationPlayer::SetCurrentRate(f32 Rate) noexcept
 {
     if (!this->Layers.empty())
     {
         this->Layers.back().Rate = Rate;
     }
+}
+
+bool Jafg::LAnimationPlayer::IsCurrentClipLooping() const noexcept
+{
+    return !this->Layers.empty() && this->Layers.back().bLoop;
 }
 
 bool Jafg::LAnimationPlayer::HasCurrentClipFinished() const noexcept

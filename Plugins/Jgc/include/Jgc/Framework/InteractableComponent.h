@@ -8,7 +8,9 @@
 namespace Jafg
 {
 
+class AActor;
 class AAvatarComponent;
+class ASceneComponent;
 
 } /* ~Namespace Jafg */
 
@@ -18,6 +20,9 @@ namespace Jgc
 //#
 //# Something that an avatar can interact with, e.g., by pointing at the owning actor with the cursor and clicking it.
 //# The interaction is found by tracing the physics of the world. The owning actor therefore needs a physical body.
+//#
+//# An interactable may belong to a part of its actor (#SetInteractionPart, e.g., the seat of a ship or a button on
+//# it). Then only hits on the part (or below it, e.g., on its collider) interact with it. An actor may have many.
 //#
 DECLARE_JAFG_CLASS(::Jafg::EJxxClassBits::Abstract)
 class JGC_API AInteractableComponent : public Jafg::AActorComponent
@@ -41,9 +46,27 @@ public:
     //# Short description of the interaction for the user (e.g., "Enter").
     NODISCARD virtual LString GetInteractionText() const;
 
+    //#
+    //# The part of the owning actor that this interactable belongs to (e.g., the seat of a vehicle). Must be a
+    //# component of the owning actor that lives as long as this one. Null: Every hit on the actor.
+    //#
+    FORCEINLINE void SetInteractionPart(Jafg::ASceneComponent* Part) noexcept { this->InteractionPart = Part; }
+    NODISCARD FORCEINLINE Jafg::ASceneComponent* GetInteractionPart() const noexcept { return this->InteractionPart; }
+
+    //#
+    //# The interactable of #Actor that a hit on #Hit (a component of the actor, e.g., a collider) is meant for: The
+    //# one whose part is closest above the hit (the hit component itself, its parent, ...). If there is none, the
+    //# first one without a part. Null if there is neither.
+    //#
+    NODISCARD static AInteractableComponent* FindForHit(Jafg::AActor& Actor, Jafg::AActorComponent& Hit) noexcept;
+
     //# How far away from the eye of the instigator the interaction may happen. In meters.
     CLASS_FIELD(EditorEditable)
     f32 MaxInteractionDistance{ 25.0f };
+
+private:
+
+    Jafg::ASceneComponent* InteractionPart{};
 };
 
 } /* ~Namespace Jgc */
