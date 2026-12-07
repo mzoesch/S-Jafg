@@ -121,6 +121,19 @@ public:
     //# Whether the owning actor is attached to another one. Then the character only follows its root.
     NODISCARD bool IsRootAttached() const noexcept;
 
+    //#
+    //# Places the head eye here (relative to the root) instead of at the eye height, e.g., at the head of a seated
+    //# body. Only presented: The simulation keeps its eye height. Empty: At the eye height again.
+    //#
+    void SetEyeOffsetOverride(std::optional<LVec3F> Offset) noexcept { this->EyeOffsetOverride = Offset; }
+    NODISCARD FORCEINLINE constexpr std::optional<LVec3F> const& GetEyeOffsetOverride() const noexcept { return this->EyeOffsetOverride; }
+    //#
+    //# Turns the head eye by this (relative to the root) instead of by the view pitch, e.g., a seated driver that
+    //# looks around. Only presented. Empty: By the view pitch again.
+    //#
+    void SetEyeRotationOverride(std::optional<LWorldQuat> Rotation) noexcept { this->EyeRotationOverride = Rotation; }
+    NODISCARD FORCEINLINE constexpr std::optional<LWorldQuat> const& GetEyeRotationOverride() const noexcept { return this->EyeRotationOverride; }
+
     //# ---------- Tunables ----------
     //# Distances are in meters, speeds in meters per second, accelerations in meters per second squared and angles
     //# in degrees unless stated otherwise.
@@ -382,6 +395,10 @@ private:
     LVec3F LastGravity{ 0.0f };
     f32 LastAirDensity{};
     f32 PresentedEyeHeight{ -1.0f };
+    //# @see #SetEyeOffsetOverride
+    std::optional<LVec3F> EyeOffsetOverride;
+    //# @see #SetEyeRotationOverride
+    std::optional<LWorldQuat> EyeRotationOverride;
     //# How far the presented eye is below (negative) or above where the feet put it, after stepping. Decays.
     f32 StepSmoothingOffset{};
     bool bHasWrittenRoot{};

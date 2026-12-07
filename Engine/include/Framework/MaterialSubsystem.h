@@ -95,6 +95,8 @@ public:
 
     //# Get a bindless instance to a pbr material. Shared by everything that asks for the same material.
     NODISCARD LPbrMaterialInstanceRef GetPbrInstance(LPluginInfo Namespace, LStringView Name);
+    //# Whether the namespace has a pbr material of this name, e.g., "Materials/Window". @see #GetPbrInstance (fatal if not)
+    NODISCARD bool HasPbrMaterial(LPluginInfo Namespace, LStringView Name) const noexcept;
     //#
     //# A new bindless instance of a pbr material for its owners alone, e.g., to change the skin color of one character
     //# (@see #LPbrMaterialInstance::MakeDirty). Starts with the data and the textures of the shared instance (see

@@ -41,9 +41,8 @@ bool Jgc::AAnimationToggleComponent::IsOn() const noexcept
     {
         return false;
     }
-    Jafg::LAnimationPlayer const& Player{Animation->GetPlayer()};
-    auto const Found{Animation->FindClip(this->Clip)};
-    return Found && Player.GetCurrentClip() == Found.get() && Player.GetCurrentRate() > 0.0f;
+    Jafg::LAnimationPlayer const* const Player{Animation->FindPlayer(this->Clip)};
+    return Player && Player->GetCurrentClip() && Player->GetCurrentRate() > 0.0f;
 }
 
 Jafg::AMeshSceneAnimationComponent* Jgc::AAnimationToggleComponent::GetAnimation() const noexcept

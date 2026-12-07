@@ -1464,6 +1464,12 @@ Jafg::LPbrMaterialInstanceRef Jafg::JMaterialSubsystem::CreateUniquePbrInstance(
     return Result;
 }
 
+bool Jafg::JMaterialSubsystem::HasPbrMaterial(LPluginInfo Namespace, LStringView Name) const noexcept
+{
+    auto const It{this->PbrTemplates.find(Namespace)};
+    return It != this->PbrTemplates.end() && algo::contains(It->second, Name, &LPbrMaterialTemplate::Identifier);
+}
+
 Jafg::LPluginInfo Jafg::JMaterialSubsystem::FindPbrTemplateNamespace(LPbrMaterialTemplate const& Template) const noexcept
 {
     for (auto const& [Namespace, Templates]: this->PbrTemplates)

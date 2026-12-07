@@ -26,6 +26,8 @@ constexpr LStringView IdleFallingClip{ "Locomotion_IdleFalling" };
 constexpr LStringView FlyingClip{ "Air_Flying" };
 constexpr LStringView FloatingClip{ "ZeroG_Floating" };
 constexpr LStringView SeatedClip{ "Vehicle_Seated" };
+//# Sitting on a chair. Part of the misc set.
+constexpr LStringView SittingClip{ "Misc_Sitting" };
 
 //# The clips that show a state, the best one first. The first one that the body has is played.
 NODISCARD std::span<LStringView const> GetClipCandidates(EState State) noexcept
@@ -40,7 +42,7 @@ NODISCARD std::span<LStringView const> GetClipCandidates(EState State) noexcept
     static constexpr std::array Falling{FallingClip, IdleFallingClip, IdleClip};
     static constexpr std::array Flying{FlyingClip, FallingClip, IdleFallingClip, IdleClip};
     static constexpr std::array Floating{FloatingClip, FallingClip, IdleFallingClip, IdleClip};
-    static constexpr std::array Seated{SeatedClip, IdleClip};
+    static constexpr std::array Seated{SeatedClip, SittingClip, IdleClip};
 
     switch (State)
     {
@@ -107,6 +109,12 @@ void Jgc::ACharacterAnimationComponent::OnGarbage(Jafg::EJxxRecordTearDownReason
         this->Body->SetPoseModifier({});
     }
     this->bModifierInstalled = false;
+    /* Give the eye back to the movement. */
+    if (this->bOverridesEye && this->Movement && Jafg::IsValidFast(this->GetOuter(), this->Movement))
+    {
+        this->Movement->SetEyeOffsetOverride({});
+    }
+    this->bOverridesEye = false;
     Super::OnGarbage(Reason);
 }
 
@@ -184,6 +192,56 @@ void Jgc::ACharacterAnimationComponent::ParentTick(f32 Dt)
     {
         CharacterBody.GetPlayer().SetCurrentRate(Rate);
     }
+
+    this->UpdateSeatedEye();
+}
+
+void Jgc::ACharacterAnimationComponent::UpdateSeatedEye() noexcept
+{
+    std::optional<LVec3F> const Offset{this->State == ECharacterAnimationState::Seated && this->bSeatedEye
+        ? this->ComputeSeatedEyeOffset()
+        : std::nullopt};
+    if (!Offset && !this->bOverridesEye)
+    {
+        return;
+    }
+    this->bOverridesEye = Offset.has_value();
+    if (this->Movement->GetEyeOffsetOverride() != Offset)
+    {
+        this->Movement->SetEyeOffsetOverride(Offset);
+    }
+}
+
+std::optional<LVec3F> Jgc::ACharacterAnimationComponent::ComputeSeatedEyeOffset() const noexcept
+{
+    Jafg::LSkeleton const* Skeleton{this->Body->GetSkeleton()};
+    std::span<LMat4F const> const Model{this->Body->GetModelPose()};
+    if (!Skeleton || Model.size() != Skeleton->GetJointCount() || !this->GetOwningActor().HasRootComponent())
+    {
+        return std::nullopt;
+    }
+    /* The top of the neck. */
+    std::optional<u32> Head;
+    for (LString const& Name: this->HeadJoints)
+    {
+        if (auto const Joint{Skeleton->FindJoint(Name)})
+        {
+            Head = Joint;
+        }
+    }
+    if (!Head)
+    {
+        return std::nullopt;
+    }
+
+    /* How far the pose moved the head away from where it is when standing. The eye moves along. */
+    LVec3F const Rest{glm::inverse(Skeleton->Joints[*Head].InverseBind)[3]};
+    LVec3F const Posed{Model[*Head][3]};
+    LWorldTrans const BodyWorld{this->Body->GetWorldTransformSlow()};
+    LWorldTrans const RootWorld{this->GetOwningActor().GetRootComponent().GetWorldTransformSlow()};
+    LVec3F const WorldMove{BodyWorld.r * (LVec3F{BodyWorld.s} * (Posed - Rest))};
+    LVec3F const RootMove{(glm::inverse(RootWorld.r) * WorldMove) / LVec3F{RootWorld.s}};
+    return LVec3F{0.0f, this->Movement->StandingEyeHeight, 0.0f} + RootMove;
 }
 
 bool Jgc::ACharacterAnimationComponent::ResolveComponents() noexcept
@@ -323,6 +381,12 @@ void Jgc::ACharacterAnimationComponent::ApplyHeadPitch(Jafg::ASkeletalMeshCompon
     {
         return;
     }
+    /* Seated, the head follows where the eye is turned to (e.g., a driver that looks around), if anywhere. */
+    bool const bSeated{this->State == ECharacterAnimationState::Seated};
+    if (bSeated && !this->Movement->GetEyeRotationOverride())
+    {
+        return;
+    }
     Jafg::LSkeleton const* Skeleton{Comp.GetSkeleton()};
     if (!Skeleton)
     {
@@ -343,9 +407,11 @@ void Jgc::ACharacterAnimationComponent::ApplyHeadPitch(Jafg::ASkeletalMeshCompon
         return;
     }
 
-    /* The pitch is shared by all joints of the neck. The space of the body is the space of the mesh. */
-    f32 const Pitch{this->Movement->GetViewPitch() * this->HeadPitchFollow / static_cast<f32>(JointCount)};
-    LQuatF const Step{Jafg::Movement::PitchToRotation(Pitch)};
+    /* The rotation is shared by all joints of the neck. The space of the body is the space of the mesh. */
+    f32 const Share{this->HeadPitchFollow / static_cast<f32>(JointCount)};
+    LQuatF const Step{bSeated
+        ? LQuatF{glm::slerp(maths::identity<LWorldQuat>, *this->Movement->GetEyeRotationOverride(), Share)}
+        : LQuatF{Jafg::Movement::PitchToRotation(this->Movement->GetViewPitch() * Share)}};
     for (std::size_t Idx{0}; Idx < JointCount; ++Idx)
     {
         Skeleton->RotateInModelSpace(Pose, Joints[Idx], Step);

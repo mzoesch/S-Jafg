@@ -46,9 +46,10 @@ SERDE_DECLARE_TRIVIAL_ENUM(EMeshSceneAnimationBlocked, u8,
 //# (translation, rotation, scale) without a channel are left alone, so a clip that only rotates a node keeps its
 //# translation. The rest pose is the transform of every node in the file.
 //#
-//# The clips are played by a #LAnimationPlayer: Clips crossfade into each other (cuts by default), play backwards with
-//# a negative rate and hold their last pose when they do not loop. E.g., to close a ramp that was opened, play the same
-//# clip backwards; it turns around where it is.
+//# Every clip plays on a #LAnimationPlayer of its own, so the parts of different clips move independently (e.g., a ramp
+//# opens while a seat turns). A clip plays backwards with a negative rate and holds its last pose when it does not
+//# loop. E.g., to close a ramp that was opened, play the same clip backwards; it turns around where it is. Where clips
+//# animate the same part, the one that was played last wins.
 //#
 //# Ticks with its actor. In a world without time (the editor world), the clips only advance while this component is
 //# selected in the editor, so that the controls in its details can play them.
@@ -107,16 +108,24 @@ public:
     //# The defaults for parts of a machine: no crossfade and no loop.
     static constexpr LAnimationPlayParams DefaultPlayParams{.BlendTime = 0.0f, .bLoop = false};
 
-    //# Fades a clip in by its name. @return Whether the clip exists. Nothing changes if not.
+    //#
+    //# Fades a clip in by its name, on its own player (the other clips keep playing). Playing it again only changes
+    //# its rate and looping, unless #LAnimationPlayParams::bRestart. @return Whether the clip exists. Nothing changes
+    //# if not.
+    //#
     bool Play(LStringView Clip, LAnimationPlayParams const& Params = DefaultPlayParams);
-    //# Fades a clip in. Null fades to the rest pose.
+    //# Fades a clip in. Null fades every clip to the rest pose.
     void Play(LAnimationClipRef Clip, LAnimationPlayParams const& Params = DefaultPlayParams);
-    //# Fades to the rest pose.
-    void Stop(f32 BlendTime = 0.0f) { this->Player.Stop(BlendTime); }
+    //# Fades every clip to the rest pose.
+    void Stop(f32 BlendTime = 0.0f);
     //# Back to the rest pose at once.
     void Reset();
-    NODISCARD FORCEINLINE LAnimationPlayer& GetPlayer() noexcept { return this->Player; }
-    NODISCARD FORCEINLINE LAnimationPlayer const& GetPlayer() const noexcept { return this->Player; }
+    //#
+    //# The player of a clip (e.g., whether it plays forwards, or has finished). Null if the clip was not played since
+    //# the targets were set or the component was reset.
+    //#
+    NODISCARD LAnimationPlayer* FindPlayer(LStringView Clip) noexcept;
+    NODISCARD LAnimationPlayer const* FindPlayer(LStringView Clip) const noexcept;
 
     //# Scales the time of all clips. Zero freezes them.
     CLASS_FIELD(EditorEditable)
@@ -142,31 +151,49 @@ private:
         ASceneComponent* Component{};
         //# The local transform of the component without animation.
         LWorldTrans Rest{ maths::identity<LWorldTrans> };
-        //# The properties that a channel of a played clip animates (bits of #EAnimationPath). Only those are set.
+        //# The properties that a channel of any played clip animates (bits of #EAnimationPath). #Reset moves them back.
         u8 AnimatedPaths{};
+    };
+
+    //# A clip bound to the targets.
+    struct LBoundClip final
+    {
+        LAnimationClipBinding Binding;
+        //# The targets that the clip animates (indices into #Targets) and their properties (bits of #EAnimationPath).
+        TArray<std::pair<u32, u8>> Animated;
+    };
+
+    //# A clip and the player that plays it, on its own.
+    struct LTrack final
+    {
+        LAnimationClipRef Clip;
+        LAnimationPlayer Player;
+        //# @see #BlockedCooldown
+        f32 BlockedCooldownRemaining{};
+        //# The rate that #EMeshSceneAnimationBlocked::Stop holds. Empty while nothing holds the clip.
+        std::optional<f32> StoppedRate;
     };
 
     //# Advances the clips by #Dt and moves the targets.
     void UpdatePose(f32 Dt);
-    NODISCARD LAnimationClipBinding const& GetBinding(LAnimationClip const& Clip) const;
-    //# Moves every animated target to the pose.
+    NODISCARD LBoundClip const& GetBoundClip(LAnimationClip const& Clip) const;
+    //# Moves the targets of every clip that plays to its pose. The clip played last goes last.
     void ApplyPose();
+    NODISCARD LTrack const* FindTrack(LStringView Clip) const noexcept;
+    //# Whether the clip of the track moves the component (as one of its targets or below one).
+    NODISCARD bool Moves(LTrack const& Track, AActorComponent const* Component) const;
 
     //# In the order of #Skeleton.
     mutable TArray<LTarget> Targets;
-    //# One root joint per target (in the order of #Targets), with its rest pose. Only for the player.
+    //# One root joint per target (in the order of #Targets), with its rest pose. Only for the players.
     LSkeleton Skeleton;
 
     TArray<LAnimationLibraryRef> Libraries;
     //# Per clip, against #Skeleton. Cleared when the targets change.
-    mutable std::unordered_map<LAnimationClip const*, LAnimationClipBinding> Bindings;
-    LAnimationPlayer Player;
+    mutable std::unordered_map<LAnimationClip const*, LBoundClip> Bindings;
+    //# Every clip that was played, the one played last at the end.
+    TArray<LTrack> Tracks;
     TArray<LJointTransform> Pose;
-
-    //# @see #BlockedCooldown
-    f32 BlockedCooldownRemaining{};
-    //# The rate of the clip that #EMeshSceneAnimationBlocked::Stop holds. Empty while nothing holds it.
-    std::optional<f32> StoppedRate;
 };
 
 } /* ~Namespace Jafg */

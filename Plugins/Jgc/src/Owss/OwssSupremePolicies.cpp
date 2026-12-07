@@ -169,7 +169,7 @@ static void LoadGymCollection(Jafg::LWorld& World)
                     Comp.SetLocalRotatorByTeleport(Orientation * LWorldQuat{maths::radians(Part.Rotation)});
                 })};
                 auto const Projection{Jafg::ProjectMeshScene(Scenes[Idx], Rigid, {
-                    .PbrMaterialInstance = Instance,
+                    .OverridePbrMaterialInstance = Instance,
                     .OnNodeProjected = [&Neutral, &Part](Jafg::ASceneComponent& Comp, Jafg::LMeshSceneNode const& Node)
                     {
                         auto* Mesh{Jafg::DynamicCast<Jafg::AStaticMeshComponent>(&Comp)};

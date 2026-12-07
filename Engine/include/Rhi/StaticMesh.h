@@ -218,6 +218,15 @@ struct LStaticMesh final
     //#
     NODISCARD ENGINE_API std::optional<f32> TraceTriangles(LVec3F const& Origin, LVec3F const& Direction, f32 MaxParameter) const noexcept;
 
+    //#
+    //# The material name of every primitive (@see #HostPrimitive::MaterialName), counted over all meshes (as
+    //# #DrawPrimitive counts them). Set whenever the mesh is loaded to the host and kept when the host memory is freed.
+    //# Empty names: The primitive has no material.
+    //#
+    NODISCARD FORCEINLINE constexpr TArray<LString> const& GetPrimitiveMaterialNames() const noexcept { return this->PrimitiveMaterialNames; }
+    //# The number of primitives of all meshes on the device, else on the host.
+    NODISCARD ENGINE_API u32 GetPrimitiveCount() const noexcept;
+
     FORCEINLINE constexpr bool IsOnDevice() const noexcept { return !this->DeviceMeshes.empty(); }
     ENGINE_API void LoadToDevice();
     inline void FreeFromDevice() noexcept { this->DeviceMeshes.clear(); }
@@ -234,6 +243,8 @@ struct LStaticMesh final
     //# instances of the views of #Info (see LActorRenderInfo::FirstInstance).
     //#
     ENGINE_API void DrawIndexed(LActorRenderInfo const& Info) const;
+    //# The same for one primitive, counted over all meshes. @see #GetPrimitiveCount
+    ENGINE_API void DrawPrimitive(LActorRenderInfo const& Info, u32 Primitive) const;
 
     NODISCARD FORCEINLINE constexpr LWorldAabb3 const& GetAabb() const noexcept { return this->Aabb; }
     //# Vertices of the convex hull in mesh space. Empty if not built, @see #HasConvex.
@@ -273,6 +284,8 @@ private:
     //# @see #HasTraceGeometry. Triangle lists.
     TArray<LVec3F> TracePositions;
     TArray<u32> TraceIndices;
+    //# @see #GetPrimitiveMaterialNames
+    TArray<LString> PrimitiveMaterialNames;
     LStaticMeshSource Source;
     //# Resolved once when allocated. So the namespace of the source never has to be dereferenced again.
     LPath AbsolutePath;

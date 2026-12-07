@@ -3,6 +3,7 @@
 #include "Jgc/Framework/Humanoid.h"
 #include "Framework/Actor.h"
 #include "Framework/EyeComponent.h"
+#include "Framework/GimbalComponent.h"
 #include "Framework/MeshSubsystem.h"
 #include "Framework/MaterialSubsystem.h"
 #include "Framework/SkeletalMeshComponent.h"
@@ -75,7 +76,13 @@ Jafg::ASkeletalMeshComponent* Jgc::EquipHumanoidBody(Jafg::AActor& Character, LH
 
     if (Info.bThirdPersonView)
     {
-        auto& Boom{Character.EmplaceSceneComponentTo<ACameraBoomComponent>(*Head)};
+        /* Orbits the view around the head (see #ACharacterInputComponent). The zoom scales the arm. */
+        auto& Gimbal{Character.EmplaceSceneComponentTo<Jafg::AGimbalComponent>(*Head, [](Jafg::AGimbalComponent& Comp)
+        {
+            Comp.MinZoom = 0.3f;
+            Comp.MaxZoom = 10.0f;
+        })};
+        auto& Boom{Character.EmplaceSceneComponentTo<ACameraBoomComponent>(Gimbal)};
         Character.EmplaceSceneComponentTo<Jafg::AEyeComponent>(Boom, [Head](Jafg::AEyeComponent& Eye)
         {
             Eye.VertFov = Head->VertFov;

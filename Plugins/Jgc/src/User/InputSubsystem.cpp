@@ -211,7 +211,10 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
                 return {};
             },});
 
-        /* Hold to look around the vehicle with the mouse. Only tapping it centers the view again. */
+        /*
+         * Hold to look around with the mouse: Around the vehicle from outside, or with the head of the driver in first
+         * person. Only tapping it centers the view again.
+         */
         Context->MapAction({
             .Tag = Jafg::LUserInputTag::ToTag("FreeLook"),
             .Category = Jafg::EInputActionCategory::Boolean,
@@ -315,6 +318,70 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
                     if (auto* Comp{Possessed->GetComponent<AVehicleInputComponent>()})
                     {
                         Comp->ToggleDampeners();
+                    }
+                }
+                return {};
+            },});
+
+        /* Hold to show the cursor instead of looking around. Also on the press, so that nothing else takes it. */
+        Context->MapAction({
+            .Tag = Jafg::LUserInputTag::ToTag("Cursor"),
+            .Category = Jafg::EInputActionCategory::Boolean,
+            .Triggers = TArray<Jafg::LInputTrigger>{}
+                .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
+                    .TriggerFlags = Jafg::EInputActionTriggerBits::Triggered | Jafg::EInputActionTriggerBits::Ongoing,
+                    .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::F).value()},
+                    }),
+            .Callback = [](Jafg::LInputCallback const& Data, Jafg::LInputActionValue&) -> Jafg::LOnUserInputActionResult
+            {
+                if (auto* Possessed{Data.Controller.GetPossessedActor()})
+                {
+                    if (auto* Comp{Possessed->GetComponent<AVehicleInputComponent>()})
+                    {
+                        Comp->OnCursorHeld();
+                    }
+                }
+                return {};
+            },});
+
+        /* Interact with whatever is under the cursor (as the driver). Only while the cursor is shown. */
+        Context->MapAction({
+            .Tag = Jafg::LUserInputTag::ToTag("Interact"),
+            .Category = Jafg::EInputActionCategory::Boolean,
+            .Triggers = TArray<Jafg::LInputTrigger>{}
+                .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
+                    .TriggerFlags = Jafg::EInputActionTriggerBits::Triggered,
+                    .DefaultKeys = {Jafg::LPhysicalKey::FromLogical(Jafg::ELogicalKey::LeftMouseButton)},
+                    }),
+            .Callback = [](Jafg::LInputCallback const& Data, Jafg::LInputActionValue&) -> Jafg::LOnUserInputActionResult
+            {
+                if (auto* Possessed{Data.Controller.GetPossessedActor()})
+                {
+                    if (auto* Comp{Possessed->GetComponent<AVehicleInputComponent>()})
+                    {
+                        /* Interactions may swap the active contexts. */
+                        return {.bDirty = Comp->OnInteractPressed()};
+                    }
+                }
+                return {};
+            },});
+
+        /* Between the head of the driver and the view from outside. */
+        Context->MapAction({
+            .Tag = Jafg::LUserInputTag::ToTag("ToggleView"),
+            .Category = Jafg::EInputActionCategory::Boolean,
+            .Triggers = TArray<Jafg::LInputTrigger>{}
+                .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
+                    .TriggerFlags = Jafg::EInputActionTriggerBits::Triggered,
+                    .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::F4).value()},
+                    }),
+            .Callback = [](Jafg::LInputCallback const& Data, Jafg::LInputActionValue&) -> Jafg::LOnUserInputActionResult
+            {
+                if (auto* Possessed{Data.Controller.GetPossessedActor()})
+                {
+                    if (auto* Comp{Possessed->GetComponent<AVehicleInputComponent>()})
+                    {
+                        Comp->ToggleView();
                     }
                 }
                 return {};
@@ -562,11 +629,48 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
             .Triggers = TArray<Jafg::LInputTrigger>{}
                 .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
                     .TriggerFlags = Jafg::EInputActionTriggerBits::Triggered,
-                    .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::V).value()},
+                    .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::F4).value()},
                     }),
             .Callback = [](Jafg::LInputCallback const& Data, Jafg::LInputActionValue&) -> Jafg::LOnUserInputActionResult
             {
                 return ::ForCharacterInput(Data, [](ACharacterInputComponent& Comp) { Comp.ToggleView(); });
+            },});
+
+        /*
+         * Hold to orbit the view from behind around the character with the mouse. Only tapping it centers it again.
+         * Nothing in first person.
+         */
+        Context->MapAction({
+            .Tag = Jafg::LUserInputTag::ToTag("FreeLook"),
+            .Category = Jafg::EInputActionCategory::Boolean,
+            .Triggers = TArray<Jafg::LInputTrigger>{}
+                .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
+                    .TriggerFlags = Jafg::EInputActionTriggerBits::Triggered | Jafg::EInputActionTriggerBits::Ongoing,
+                    .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::LeftAlt).value()},
+                    }),
+            .Callback = [](Jafg::LInputCallback const& Data, Jafg::LInputActionValue&) -> Jafg::LOnUserInputActionResult
+            {
+                return ::ForCharacterInput(Data, [](ACharacterInputComponent& Comp) { Comp.OnFreeLookHeld(); });
+            },});
+
+        /* While free looking: Change the distance to the character. Up is positive, down negative. */
+        Context->MapAction({
+            .Tag = Jafg::LUserInputTag::ToTag("Zoom"),
+            .Category = Jafg::EInputActionCategory::Axis1D,
+            .Triggers = TArray<Jafg::LInputTrigger>{}
+                .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
+                    .DisplayName = "Closer",
+                    .TriggerFlags = Jafg::EInputActionTriggerBits::Triggered,
+                    .DefaultKeys = {Jafg::LPhysicalKey::FromLogical(Jafg::ELogicalKey::MouseWheelUp)},
+                    })
+                .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
+                    .DisplayName = "Farther",
+                    .TriggerFlags = Jafg::EInputActionTriggerBits::Triggered,
+                    .DefaultKeys = {Jafg::LPhysicalKey::FromLogical(Jafg::ELogicalKey::MouseWheelDown)},
+                    }),
+            .Callback = [](Jafg::LInputCallback const& Data, Jafg::LInputActionValue& Value) -> Jafg::LOnUserInputActionResult
+            {
+                return ::ForCharacterInput(Data, [&Value](ACharacterInputComponent& Comp) { Comp.OnFreeLookZoom(Value); });
             },});
 
         /* Hold to show the cursor instead of looking around. Also on the press, so that nothing else takes it. */

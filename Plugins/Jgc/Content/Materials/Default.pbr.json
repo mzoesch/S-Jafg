@@ -1,0 +1,5 @@
+{
+    "description": "Neutral gray. What the parts of mesh scenes (e.g., ships) are drawn with when they name no material that exists (Jafg::MeshSceneDefaultMaterial).",
+    "base_color": [0.5, 0.5, 0.5],
+    "specular_roughness": 0.5
+}

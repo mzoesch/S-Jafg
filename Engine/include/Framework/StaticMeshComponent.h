@@ -39,7 +39,17 @@ public:
     NODISCARD FORCEINLINE constexpr LStaticMesh& GetMutableMesh() noexcept { check(this->IsMeshValid()) return *this->Mesh; }
     NODISCARD FORCEINLINE constexpr LStaticMesh const& GetMesh() const noexcept { check(this->IsMeshValid()) return *this->Mesh; }
     void SetMaterialInstance(LMaterialInstanceRef Instance) noexcept;
+    //# What every primitive is drawn with that has no pbr material of its own (@see #SetPrimitivePbrMaterialInstance).
     void SetPbrMaterialInstance(LPbrMaterialInstanceRef Instance) noexcept;
+
+    //#
+    //# Draws one primitive of the mesh (counted over all of its meshes, @see LStaticMesh::GetPrimitiveMaterialNames)
+    //# with a pbr material of its own, e.g., the windows of a hull. Null draws it with the one of the component again.
+    //# Belongs to the current mesh: Setting another mesh removes them all.
+    //#
+    void SetPrimitivePbrMaterialInstance(u32 Primitive, LPbrMaterialInstanceRef Instance) noexcept;
+    //# The own pbr material of the primitive. Null if it has none.
+    NODISCARD LPbrMaterialInstanceRef GetPrimitivePbrMaterialInstance(u32 Primitive) const noexcept;
 
     //# Adds the mesh and then the draws of the child components. The world records the mesh (see #RecordMeshDraw).
     virtual void GatherDraws(LDrawGatherInfo const& Gather, LParentRenderInfo const& Parent) const override;
@@ -58,6 +68,8 @@ private:
     LPbrMaterialInstanceRef PbrMaterialInstance;
     CLASS_FIELD(EditorEditable)
     LStaticMeshRef Mesh;
+    //# Per primitive (or fewer): Its own pbr material. Null where it has none. @see #SetPrimitivePbrMaterialInstance
+    TArray<LPbrMaterialInstanceRef> PrimitivePbrMaterials;
 
     JShaderSubsystem* ShaderSubsystem{};
 };

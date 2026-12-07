@@ -6,6 +6,8 @@
 #include "Framework/SceneComponent.h"
 #include "Framework/StaticMeshComponent.h"
 #include "Framework/RigidComponent.h"
+#include "Framework/MaterialSubsystem.h"
+#include "Framework/Frontend.h"
 
 TArray<Jafg::AStaticMeshComponent*> Jafg::LMeshSceneProjection::GetStaticMeshComponents() const noexcept
 {
@@ -336,6 +338,39 @@ Jafg::LMeshSceneProjection Jafg::ProjectMeshScene(LMeshScene const& Scene, AScen
     LMeshSceneProjection Result;
     bool bWarnedAboutMaterial{false};
 
+    /* Materials by their names, per namespace. Null: There is none of that name (logged once). */
+    JMaterialSubsystem* Materials{};
+    std::unordered_map<LPluginInfo, algo::transparent_unordered_string_map<LPbrMaterialInstanceRef>> Resolved;
+    auto const FindPbr{[&](LPluginInfo Namespace, LStringView Name, LStringView NodeName) -> LPbrMaterialInstanceRef
+    {
+        if (!Namespace || Name.empty())
+        {
+            return nullptr;
+        }
+        auto& Known{Resolved[Namespace]};
+        if (auto const It{Known.find(Name)}; It != Known.end())
+        {
+            return It->second;
+        }
+        if (!Materials)
+        {
+            Materials = Parent.GetMutableFrontend().GetSubsystemChecked<JMaterialSubsystem>();
+        }
+        LPbrMaterialInstanceRef Pbr;
+        if (Materials->HasPbrMaterial(Namespace, Name))
+        {
+            Pbr = Materials->GetPbrInstance(Namespace, Name);
+        }
+        else if (Name != MeshSceneDefaultMaterial)
+        {
+            LOG_WARNING(LogRhi, "[{}]: No pbr material [{}/{}] (first used by [{}]). Its primitives are drawn with the {}."
+                , Scene.Path, *Namespace, Name, NodeName
+                , Info.OverridePbrMaterialInstance || Info.OverrideMaterialInstance ? "override of the projection" : "default material")
+        }
+        Known.emplace(LString{Name}, Pbr);
+        return Pbr;
+    }};
+
     auto const Setup{[&](ASceneComponent& Comp, LMeshSceneNode const& Node)
     {
 #if JAFG_WITH_EDITOR
@@ -385,19 +420,41 @@ Jafg::LMeshSceneProjection Jafg::ProjectMeshScene(LMeshScene const& Scene, AScen
             {
                 Setup(Mesh, Node);
                 Mesh.SetMesh(Node.Mesh);
-                if (Info.PbrMaterialInstance)
+
+                /* What the primitives without a material of their own are drawn with. */
+                LPluginInfo const Namespace{Node.Mesh->GetSource().Namespace};
+                LPbrMaterialInstanceRef ComponentPbr;
+                if (Info.OverridePbrMaterialInstance)
                 {
-                    Mesh.SetPbrMaterialInstance(Info.PbrMaterialInstance);
+                    ComponentPbr = Info.OverridePbrMaterialInstance;
+                    Mesh.SetPbrMaterialInstance(ComponentPbr);
                 }
-                else if (Info.MaterialInstance)
+                else if (Info.OverrideMaterialInstance)
                 {
-                    Mesh.SetMaterialInstance(Info.MaterialInstance);
+                    Mesh.SetMaterialInstance(Info.OverrideMaterialInstance);
+                }
+                else if ((ComponentPbr = FindPbr(Namespace, MeshSceneDefaultMaterial, Node.Name)))
+                {
+                    Mesh.SetPbrMaterialInstance(ComponentPbr);
                 }
                 else if (!Info.OnNodeProjected.IsValid() && !bWarnedAboutMaterial)
                 {
                     bWarnedAboutMaterial = true;
-                    LOG_WARNING(LogRhi, "[{}]: No material given for the static meshes of the scene.", Scene.Path)
+                    LOG_WARNING(LogRhi, "[{}]: No material for the static meshes of the scene: Neither an override nor [{}/{}]."
+                        , Scene.Path, Namespace ? algo::sprintf("{}", *Namespace) : LString{"?"}, MeshSceneDefaultMaterial)
                 }
+
+                /* The materials the primitives name. */
+                TArray<LString> const& Names{Node.Mesh->GetPrimitiveMaterialNames()};
+                u32 const Count{std::min(static_cast<u32>(Names.size()), Node.Mesh->GetPrimitiveCount())};
+                for (u32 Idx{0}; Idx < Count; ++Idx)
+                {
+                    if (LPbrMaterialInstanceRef Pbr{FindPbr(Namespace, Names[Idx], Node.Name)}; Pbr && Pbr != ComponentPbr)
+                    {
+                        Mesh.SetPrimitivePbrMaterialInstance(Idx, std::move(Pbr));
+                    }
+                }
+
                 Info.OnNodeProjected.InvokeIfBound(Mesh, Node);
             });
         }

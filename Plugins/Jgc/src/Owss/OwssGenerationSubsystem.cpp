@@ -94,7 +94,6 @@ void Jgc::JOwssGenerationSubsystem::GenerateAsteroids(LWorldVec3 const& Where)
 Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 const& Where, LWorldQuat const& Orientation /* = maths::identity<LWorldQuat> */)
 {
     STAT_FUNCTION()
-    check(!!this->MaterialInstance)
     return Jafg::SpawnDeferredObject(Jafg::TWorldStaticInit<Jafg::AActor>{this->GetWorld()})([&](Jafg::AActor& Actor)
     {
         Actor.EditorName = "Ship";
@@ -107,13 +106,13 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
         /*
          * Every part gets a collider (characters walk inside), modeled ("JBX_", "JSP_", "JCX_" and "JTR_" nodes) or else
          * made of the triangles of its mesh. The hull (the convex hull of the vehicle, see AVehicleComponent) is what large
-         * bodies hit.
+         * bodies hit. The parts are drawn with the materials that the file names, else with "Materials/Default".
          */
         Jafg::LMeshSceneProjection const Projection{this->GetMutableEngine().GetSubsystemChecked<Jafg::JMeshSubsystem>()->LoadAndProjectScene(
               JgcInfo
             , "Vehicles/SVS26/SVS26.glb"
             , Rigid
-            , {.PbrMaterialInstance = this->MaterialInstance, .Collision = Jafg::LMeshSceneCollisionInfo{}}
+            , {.Collision = Jafg::LMeshSceneCollisionInfo{}}
             , Jafg::EStaticMeshStateBits::PhysicsReady | Jafg::EStaticMeshStateBits::Triangles
             )};
         auto* const PilotSeat{Projection.FindByName("PilotSeat")};
@@ -161,11 +160,18 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
             Eye.MaxRotationLag = 12.0f;
         });
 
-        /* Entered at the seat. */
+        /*
+         * Entered at the seat, and sat on it. The origin of the seat is on the floor below it. The feet of the driver
+         * (its root) are a bit behind it, so that the back is against the backrest and the thighs lie on the cushion
+         * (at 0.45 m, as in "Misc_Sitting").
+         */
         Actor.EmplaceComponent<AVehicleComponent>([PilotSeat](AVehicleComponent& Comp)
         {
             Comp.SetVehicleType(EVehicle::Dynamic3D);
             Comp.SetInteractionPart(PilotSeat);
+            Comp.SetSeat(PilotSeat, LWorldVec3{0.0f, 0.0f, -0.13f});
+            /* The seat turns around to the cabin to be sat on and left, and back to the front. */
+            Comp.SeatClip = "ExitPilotSeat";
             Comp.MaxInteractionDistance = 6.0f;
         });
         /* After the vehicle, so that a driver leaves before the avatar is torn down. */

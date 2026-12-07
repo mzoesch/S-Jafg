@@ -20,12 +20,39 @@ void Jafg::AStaticMeshComponent::SetMesh(LPluginInfo Namespace, LStringView Mesh
 {
     this->Mesh = this->GetEngine().GetSubsystemChecked<JMeshSubsystem>()->LoadMesh(Namespace, Mesh, MeshState, std::move(Info));
     this->Aabb = this->Mesh->GetAabb();
+    this->PrimitivePbrMaterials.clear();
 }
 
 void Jafg::AStaticMeshComponent::SetMesh(LStaticMeshRef InMesh) noexcept
 {
     this->Mesh = std::move(InMesh);
     this->Aabb = this->Mesh ? this->Mesh->GetAabb() : maths::identity<LWorldAabb3>;
+    this->PrimitivePbrMaterials.clear();
+}
+
+void Jafg::AStaticMeshComponent::SetPrimitivePbrMaterialInstance(u32 Primitive, LPbrMaterialInstanceRef Instance) noexcept
+{
+    if (!this->Mesh || Primitive >= this->Mesh->GetPrimitiveCount())
+    {
+        LOG_ERROR(LogRhi, "[{}]: Cannot set the material of primitive [{}]. The mesh has [{}] primitives."
+            , this->GetNameAsString(), Primitive, this->Mesh ? this->Mesh->GetPrimitiveCount() : 0u)
+        return;
+    }
+    check(!Instance || !!Instance->Instance.get())
+    if (this->PrimitivePbrMaterials.size() <= Primitive)
+    {
+        if (!Instance)
+        {
+            return;
+        }
+        this->PrimitivePbrMaterials.resize(Primitive + 1);
+    }
+    this->PrimitivePbrMaterials[Primitive] = std::move(Instance);
+}
+
+Jafg::LPbrMaterialInstanceRef Jafg::AStaticMeshComponent::GetPrimitivePbrMaterialInstance(u32 Primitive) const noexcept
+{
+    return Primitive < this->PrimitivePbrMaterials.size() ? this->PrimitivePbrMaterials[Primitive] : nullptr;
 }
 
 void Jafg::AStaticMeshComponent::SetMaterialInstance(LMaterialInstanceRef Instance) noexcept
@@ -58,7 +85,7 @@ void Jafg::AStaticMeshComponent::GatherDraws(LDrawGatherInfo const& Gather, LPar
 
     LWorldTrans const Transform{this->GetWorldTransform(Parent)};
     LWorldAabb3 const& Local{this->Mesh->GetAabb()};
-    Gather.List.Packets.push_back({
+    LDrawPacket Packet{
         .Bounds = Local.empty() ? maths::identity<LWorldAabb3> : Local.apply(Transform),
         .Transform = Transform,
         .Model = maths::model(Transform),
@@ -68,7 +95,27 @@ void Jafg::AStaticMeshComponent::GatherDraws(LDrawGatherInfo const& Gather, LPar
         .Instance = this->MaterialInstance.get(),
         .Pbr = this->PbrMaterialInstance.get(),
         .Plan = this->PbrMaterialInstance ? this->PbrMaterialInstance->GetDrawPlan() : LPbrDrawPlan{},
-        });
+        };
+    if (this->PrimitivePbrMaterials.empty())
+    {
+        Gather.List.Packets.push_back(Packet);
+    }
+    else
+    {
+        /* A draw per primitive, each with its own material or else the one of the component. */
+        u32 const Count{this->Mesh->GetPrimitiveCount()};
+        for (u32 Idx{0}; Idx < Count; ++Idx)
+        {
+            LDrawPacket& Draw{Gather.List.Packets.emplace_back(Packet)};
+            Draw.Primitive = Idx;
+            if (LPbrMaterialInstance const* const Own{Idx < this->PrimitivePbrMaterials.size() ? this->PrimitivePbrMaterials[Idx].get() : nullptr})
+            {
+                Draw.Instance = Own->Instance.get();
+                Draw.Pbr = Own;
+                Draw.Plan = Own->GetDrawPlan();
+            }
+        }
+    }
 
     /* E.g., meshes of a mesh scene that are attached to this mesh. */
     this->GatherChildDraws(Gather, Transform);

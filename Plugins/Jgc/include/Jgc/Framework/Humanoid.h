@@ -22,7 +22,7 @@ struct LHumanoidBodyInfo final
 {
     LStringView Mesh{ "Rigged/Human/FacelessMale.glb" };
     //# The files with the clips. @see Documentation/Animation.md
-    TArray<LStringView> Animations{ "Rigged/Human/FacelessMale_Locomotion.glb" };
+    TArray<LStringView> Animations{ "Rigged/Human/FacelessMale_Locomotion.glb", "Rigged/Human/FacelessMale_Misc.glb" };
     //#
     //# The skin, with maps of #Mesh (@see Content/Shaders/src/Skin.slang). Customized per character (@see
     //# #AHumanoidAppearanceComponent).
@@ -39,8 +39,9 @@ struct LHumanoidBodyInfo final
     //# The joints that are drawn in first person (prefixes of their names). Rigify names by default.
     TArray<LString> FirstPersonJoints{ "DEF-upper_arm", "DEF-forearm", "DEF-hand", "DEF-palm", "DEF-thumb", "DEF-f_" };
     //#
-    //# Whether to add a third person view behind the head (an eye on a camera boom, #ACameraBoomComponent).
-    //# Only worth it for characters that humans possess. @see #ACharacterInputComponent::ToggleView
+    //# Whether to add a third person view behind the head: An eye on a camera boom (#ACameraBoomComponent) on a gimbal
+    //# that orbits it (#Jafg::AGimbalComponent). Only worth it for characters that humans possess.
+    //# @see #ACharacterInputComponent
     //#
     bool bThirdPersonView{};
 };

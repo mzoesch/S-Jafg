@@ -2,20 +2,16 @@
 
 #include "Jgc/Framework/CharacterInputComponent.h"
 #include "Engine/World.h"
-#include "Framework/Cursor.h"
-#include "Framework/DebugDrawerComponent.h"
 #include "Framework/Lackey.h"
 #include "Framework/MovementComponent.h"
 #include "Framework/PersonaController.h"
-#include "Framework/Surface.h"
-#include "Framework/TraceUtility.h"
 #include "User/LocalEgo.h"
 #include "User/Input/InputActionValue.h"
 #include "User/Input/UserInput.h"
-#include "Jgc/Framework/InteractableComponent.h"
 #include "Jgc/User/Frontend/StatusHud.h"
 #include "Framework/AvatarComponent.h"
 #include "Framework/EyeComponent.h"
+#include "Framework/GimbalComponent.h"
 
 void Jgc::ACharacterInputComponent::OnAttach(Jafg::AActor& InOwner)
 {
@@ -31,9 +27,9 @@ void Jgc::ACharacterInputComponent::OnAttach(Jafg::AActor& InOwner)
 void Jgc::ACharacterInputComponent::OnGarbage(Jafg::EJxxRecordTearDownReason Reason)
 {
     /* Give the mouse back. Otherwise, the cursor would stay confined for whatever comes next. */
-    if (this->bCursorMode && Reason == Jafg::EJxxRecordTearDownReason::Default)
+    if (this->Cursor.IsActive() && Reason == Jafg::EJxxRecordTearDownReason::Default)
     {
-        this->SetCursorMode(false, GetLocalLackey(this->GetOwningController()));
+        this->Cursor.Reset(GetLocalLackey(this->GetOwningController()));
     }
     /* Also when the world goes away. The HUD lives in the viewport, which stays. */
     this->ShowHud(nullptr);
@@ -55,11 +51,9 @@ void Jgc::ACharacterInputComponent::OnPossessionChanged(Jafg::APersonaController
     this->ShowHud(nullptr);
 
     /* Whatever possesses next (e.g., a vehicle) owns the input now. Leave nothing behind. */
-    if (this->bCursorMode)
-    {
-        this->SetCursorMode(false, GetLocalLackey(Previous));
-    }
+    this->Cursor.Reset(GetLocalLackey(Previous));
     this->ResetFrameInput();
+    this->FreeLook.Reset();
     if (auto* Movement{this->GetMovementComponent()})
     {
         Movement->ClearIntent();
@@ -73,15 +67,12 @@ void Jgc::ACharacterInputComponent::ParentTick(f32 Dt)
     if (!this->GetOwningController())
     {
         this->ResetFrameInput();
+        this->FreeLook.Reset();
         return;
     }
 
-    /* Holding is polled, so that a lost release (e.g., focus loss) never leaves the cursor active. */
-    if (this->bFrameCursorHeld != this->bCursorMode)
-    {
-        this->SetCursorMode(this->bFrameCursorHeld, GetLocalLackey(this->GetOwningController()));
-    }
-    this->UpdateHover();
+    this->Cursor.Update(this->GetCursorUser());
+    this->UpdateView(Dt);
 
     if (auto* Movement{this->GetMovementComponent()})
     {
@@ -104,8 +95,8 @@ bool Jgc::ACharacterInputComponent::ActivateUserInputContext() noexcept
         auto& UserInput{Lackey->GetUserInput()};
         UserInput.DeactivateAllContexts();
         bool const bActivated{UserInput.ActivateContext(Jafg::LUserInputTag::AsTagChecked("Jgc.Character"))};
-        UserInput.SetConsumeMouse(!this->bCursorMode);
-        UserInput.SetConfineMouse(this->bCursorMode);
+        UserInput.SetConsumeMouse(!this->Cursor.IsActive());
+        UserInput.SetConfineMouse(this->Cursor.IsActive());
         return bActivated;
     }
 
@@ -114,83 +105,22 @@ bool Jgc::ACharacterInputComponent::ActivateUserInputContext() noexcept
 
 bool Jgc::ACharacterInputComponent::OnInteractPressed() noexcept
 {
-    auto* Avatar{this->GetOwningAvatar()};
-    if (!this->bCursorMode || !Avatar)
-    {
-        return false;
-    }
-
-    if (auto Target{this->TraceInteractable()})
-    {
-        LOG_VERBOSE(LogJgcInput, "[{}]: Interacting with [{}] of [{}]."
-            , this->GetNameAsString()
-            , Target->Interactable->GetNameAsString()
-            , Target->Interactable->GetOwningActor().GetNameAsString()
-            )
-        return Target->Interactable->Interact(*Avatar);
-    }
-
-    return false;
+    return this->Cursor.Interact(this->GetCursorUser());
 }
 
 std::optional<Jgc::LInteractionTarget> Jgc::ACharacterInputComponent::TraceInteractable() noexcept
 {
-    if (!this->bCursorMode)
-    {
-        return {};
-    }
+    return this->Cursor.Trace(this->GetCursorUser());
+}
 
-    auto* Ctrl{this->GetOwningController()};
-    auto* Avatar{this->GetOwningAvatar()};
-    auto* Lackey{GetLocalLackey(Ctrl)};
-    std::optional<LWorldEye> const View{Ctrl ? Ctrl->GetView() : std::nullopt};
-    if (!Lackey || !Avatar || !View)
-    {
-        return {};
-    }
-
-    LVec2F const Extent{Lackey->GetWorldViewExtent()};
-    std::optional<LVec2F> const Cursor{Lackey->GetCursorLocationInWorldView()};
-    if (!Cursor || Extent.x < 1.0f || Extent.y < 1.0f || this->InteractionTraceLength <= 0.0f)
-    {
-        return {};
-    }
-
-    /* The cursor is over what the controller sees. */
-    LWorldEye const& Eye{*View};
-    auto const Ray{maths::screen_to_world_space(Extent, *Cursor, Eye)};
-
-    TArray<Jafg::LHitResult> Hits;
-    Jafg::LCollisionQueryParams Params{.bSingleHit = true};
-    Params.IgnoredActors.emplace_back(&this->GetOwningActor());
-    LWorldVec3 const Begin{Eye.translation};
-    LWorldVec3 const End{Begin + LWorldVec3{Ray.direction} * static_cast<LWorldReal>(this->InteractionTraceLength)};
-    /* Not the hulls: The parts inside (e.g., the seat of a ship) are what is pointed at. */
-    if (!this->GetWorld().LineTraceByChannel(&Hits, Begin, End
-        , Jafg::ECollisionChannelBits::Static | Jafg::ECollisionChannelBits::Dynamic | Jafg::ECollisionChannelBits::Pawn
-        , Params
-        ))
-    {
-        return {};
-    }
-
-    /* The closest hit blocks everything behind it. */
-    Jafg::LHitResult const& Hit{Hits.front()};
-    auto* Interactable{AInteractableComponent::FindForHit(Hit.Actor, Hit.Component)};
-    if (!Interactable)
-    {
-        return {};
-    }
-    if (maths::magnitude(Hit.GlobalWorldLocation - Begin) > static_cast<LWorldReal>(Interactable->MaxInteractionDistance))
-    {
-        return {};
-    }
-    if (!Interactable->CanInteract(*Avatar))
-    {
-        return {};
-    }
-
-    return LInteractionTarget{.Interactable = Interactable, .Location = Hit.GlobalWorldLocation};
+Jgc::LInteractionCursorUser Jgc::ACharacterInputComponent::GetCursorUser() noexcept
+{
+    return LInteractionCursorUser{
+        .Controller = this->GetOwningController(),
+        .Instigator = this->GetOwningAvatar(),
+        .IgnoredActors = {&this->GetOwningActor(), nullptr},
+        .TraceLength = this->InteractionTraceLength,
+        };
 }
 
 Jafg::LLocalLackey* Jgc::ACharacterInputComponent::GetLocalLackey(Jafg::APersonaController* Ctrl) noexcept
@@ -198,89 +128,13 @@ Jafg::LLocalLackey* Jgc::ACharacterInputComponent::GetLocalLackey(Jafg::APersona
     return Ctrl ? Ctrl->TryGetOwningLackey<Jafg::ELackey::Local>() : nullptr;
 }
 
-void Jgc::ACharacterInputComponent::SetCursorMode(bool bEnabled, Jafg::LLocalLackey* Lackey) noexcept
-{
-    LOG_VERBOSE(LogJgcInput, "[{}]: {} cursor mode.", this->GetNameAsString(), bEnabled ? "Entering" : "Leaving")
-    this->bCursorMode = bEnabled;
-
-    if (Lackey)
-    {
-        auto& UserInput{Lackey->GetUserInput()};
-        if (bEnabled)
-        {
-            /* Confine first, so that the cursor never shows up unconfined. */
-            UserInput.SetConfineMouse(true);
-            UserInput.SetConsumeMouse(false);
-
-            /* Start where the view looks at. */
-            if (LVec2F const Extent{Lackey->GetWorldViewExtent()}; Extent.x > 0.0f && Extent.y > 0.0f)
-            {
-                (void)Lackey->SetCursorLocationInWorldView(Extent * 0.5f);
-            }
-        }
-        else
-        {
-            UserInput.SetConsumeMouse(true);
-            UserInput.SetConfineMouse(false);
-        }
-    }
-
-    if (!bEnabled)
-    {
-        this->SetHoversInteractable(false, Lackey);
-    }
-}
-
-void Jgc::ACharacterInputComponent::UpdateHover() noexcept
-{
-    std::optional<LInteractionTarget> const Target{this->TraceInteractable()};
-    this->SetHoversInteractable(Target.has_value(), GetLocalLackey(this->GetOwningController()));
-
-#if JAFG_WITH_EDITOR
-    if (Target)
-    {
-        if (auto* Ctrl{this->GetOwningController()}; Ctrl && Ctrl->GetView())
-        {
-            if (auto* Drawer{Ctrl->GetComponent<Jafg::ADebugDrawerComponent>()})
-            {
-                Jafg::AActor const& Actor{Target->Interactable->GetOwningActor()};
-                LWorldAabb3 const Aabb{Actor.GetTransformedActorAabb()};
-                Drawer->AddAabb({.Tint = Colors::Yellow, .Value = Aabb});
-
-                LWorldReal const Distance{maths::magnitude(Target->Location - Ctrl->GetView()->translation)};
-                Drawer->AddText({
-                    .Tint = Colors::Yellow,
-                    .Height = maths::max(0.1f, static_cast<f32>(Distance) * 0.03f),
-                    .Location = Target->Location,
-                    .Text = Target->Interactable->GetInteractionText(),
-                    });
-            }
-        }
-    }
-#endif /* JAFG_WITH_EDITOR */
-}
-
-void Jgc::ACharacterInputComponent::SetHoversInteractable(bool bHovers, Jafg::LLocalLackey* Lackey) noexcept
-{
-    if (this->bHoversInteractable == bHovers)
-    {
-        return;
-    }
-    this->bHoversInteractable = bHovers;
-
-    if (Lackey)
-    {
-        Lackey->Viewport.GetSurface()._SetMouseCursor(bHovers ? Jafg::ECursor::Hand : Jafg::ECursor::Default);
-    }
-}
-
 void Jgc::ACharacterInputComponent::ResetFrameInput() noexcept
 {
     this->FrameMove = LVec3F{0.0f};
+    this->FrameLook = LVec2F{0.0f};
     this->bFrameJumpHeld = false;
     this->bFrameCrouch = false;
     this->bFrameSprint = false;
-    this->bFrameCursorHeld = false;
 }
 
 void Jgc::ACharacterInputComponent::OnMove(Jafg::LInputActionValue const& Value) noexcept
@@ -290,17 +144,52 @@ void Jgc::ACharacterInputComponent::OnMove(Jafg::LInputActionValue const& Value)
 
 void Jgc::ACharacterInputComponent::OnLook(Jafg::LInputActionValue const& Value) noexcept
 {
-    if (this->bCursorMode)
+    /* Committed in #UpdateView. Still before the movement is simulated and presented in this frame. */
+    this->FrameLook += Value.GetAxis2DValue();
+}
+
+void Jgc::ACharacterInputComponent::OnFreeLookZoom(Jafg::LInputActionValue const& Value) noexcept
+{
+    this->FreeLook.OnZoom(Value.GetAxis1DValue());
+}
+
+void Jgc::ACharacterInputComponent::UpdateView(f32 Dt) noexcept
+{
+    auto* Avatar{this->GetOwningAvatar()};
+    LViews const Views{this->FindViews()};
+    Jafg::AGimbalComponent* const Gimbal{FindFreeLookGimbal(Views)};
+
+    /* Free look only orbits the view from behind. In first person, it does nothing. */
+    if (!Avatar || !Views.Behind || !Gimbal || Avatar->GetEye() != Views.Behind)
     {
-        /* The mouse moves the cursor. */
-        return;
+        this->FreeLook.Reset();
     }
 
-    if (auto* Movement{this->GetMovementComponent()})
+    /* In cursor mode, the mouse moves the cursor. */
+    LVec2F const Look{this->Cursor.IsActive() ? LVec2F{0.0f} : this->FrameLook};
+    if (this->FreeLook.IsHeld())
     {
-        LVec2F const Delta{Value.GetAxis2DValue() * this->LookSensitivity};
-        Movement->AddLookInput(LVec3F{Delta.x, this->bInvertPitch ? -Delta.y : Delta.y, 0.0f});
+        this->FreeLook.OnLook(Look);
     }
+    else if (Look != LVec2F{0.0f})
+    {
+        if (auto* Movement{this->GetMovementComponent()})
+        {
+            LVec2F const Delta{Look * this->LookSensitivity};
+            Movement->AddLookInput(LVec3F{Delta.x, this->bInvertPitch ? -Delta.y : Delta.y, 0.0f});
+        }
+    }
+
+    this->FreeLook.Apply(Gimbal, {
+        .Sensitivity = this->FreeLookSensitivity,
+        /* Same as looking around (the eye looks forward, as the head does). */
+        .bInvertPitch = this->bInvertPitch,
+        .PanSensitivity = 0.0f,
+        .ZoomStep = this->FreeLookZoomStep,
+        .bZoomOnlyWhileHeld = true,
+        .RecenterThreshold = this->FreeLookRecenterThreshold,
+        .MaxTapDuration = this->FreeLookRecenterDuration,
+        }, Dt);
 }
 
 void Jgc::ACharacterInputComponent::OnRoll(Jafg::LInputActionValue const& Value) noexcept
@@ -354,42 +243,70 @@ void Jgc::ACharacterInputComponent::ToggleMagBoots() noexcept
 void Jgc::ACharacterInputComponent::ToggleView() noexcept
 {
     auto* Avatar{this->GetOwningAvatar()};
-    if (!Avatar || !this->GetOwningActor().HasRootComponent())
+    LViews const Views{this->FindViews()};
+    if (!Avatar || !Views.Head)
     {
         return;
     }
-
-    /* The head is the first eye directly below the root (as the movement sees it). */
-    Jafg::AEyeComponent* Head{};
-    for (auto const& Child: this->GetOwningActor().GetRootComponent().GetChildren())
-    {
-        if ((Head = Child->As<Jafg::AEyeComponent>()))
-        {
-            break;
-        }
-    }
-    if (!Head)
-    {
-        return;
-    }
-
-    Jafg::AEyeComponent* Behind{};
-    Jafg::AEyeComponent::ForEachEyeIn(*Head, [Head, &Behind](Jafg::AEyeComponent& Eye)
-    {
-        if (!Behind && &Eye != Head)
-        {
-            Behind = &Eye;
-        }
-    });
-    if (!Behind)
+    if (!Views.Behind)
     {
         LOG_VERBOSE(LogJgcInput, "[{}]: There is no eye below the head to switch to.", this->GetNameAsString())
         return;
     }
 
-    bool const bToBehind{Avatar->GetEye() != Behind};
-    Avatar->SetEye(bToBehind ? Behind : Head);
+    /* The view from behind stays wherever free look moved it to. */
+    bool const bToBehind{Avatar->GetEye() != Views.Behind};
+    Avatar->SetEye(bToBehind ? Views.Behind : Views.Head);
     LOG_VERBOSE(LogJgcInput, "[{}]: View switched to [{}].", this->GetNameAsString(), bToBehind ? "third person" : "first person")
+}
+
+Jgc::ACharacterInputComponent::LViews Jgc::ACharacterInputComponent::FindViews() noexcept
+{
+    LViews Views{};
+    if (!this->GetOwningActor().HasRootComponent())
+    {
+        return Views;
+    }
+
+    /* The head is the first eye directly below the root (as the movement sees it). */
+    for (auto const& Child: this->GetOwningActor().GetRootComponent().GetChildren())
+    {
+        if ((Views.Head = Child->As<Jafg::AEyeComponent>()))
+        {
+            break;
+        }
+    }
+    if (!Views.Head)
+    {
+        return Views;
+    }
+
+    Jafg::AEyeComponent::ForEachEyeIn(*Views.Head, [&Views](Jafg::AEyeComponent& Eye)
+    {
+        if (!Views.Behind && &Eye != Views.Head)
+        {
+            Views.Behind = &Eye;
+        }
+    });
+    return Views;
+}
+
+Jafg::AGimbalComponent* Jgc::ACharacterInputComponent::GetFreeLookGimbal() noexcept
+{
+    return FindFreeLookGimbal(this->FindViews());
+}
+
+Jafg::AGimbalComponent* Jgc::ACharacterInputComponent::FindFreeLookGimbal(LViews const& Views) noexcept
+{
+    /* Only below the head: A gimbal above it would turn the character itself. */
+    for (Jafg::ASceneComponent* It{Views.Behind}; It && It != Views.Head; It = It->GetParent())
+    {
+        if (auto* Gimbal{It->As<Jafg::AGimbalComponent>()})
+        {
+            return Gimbal;
+        }
+    }
+    return nullptr;
 }
 
 Jafg::AMovementComponent* Jgc::ACharacterInputComponent::GetMovementComponent() noexcept

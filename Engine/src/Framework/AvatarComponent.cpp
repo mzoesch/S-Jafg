@@ -66,9 +66,29 @@ Jafg::ASceneComponent const* Jafg::AAvatarComponent::GetActorRoot() const noexce
     return nullptr;
 }
 
+namespace
+{
+
+//# Whether #Actor is #Self or attached to it, directly or through other actors.
+bool IsSelfOrAttachedTo(Jafg::AActor const& Actor, Jafg::AActor const& Self) noexcept
+{
+    for (Jafg::AActor const* It{&Actor}; It; It = It->GetAttachParentActor())
+    {
+        if (It == &Self)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+} /* ~Namespace <Anonymous> */
+
 Jafg::AEyeComponent* Jafg::AAvatarComponent::GetEye() const noexcept
 {
-    if (this->Eye && IsValidFast(this->GetOuter(), this->Eye))
+    if (this->Eye && IsValidFast(this->GetOuter(), this->Eye)
+        && (!this->IsOwningActorValid() || !this->Eye->IsOwningActorValid()
+            || ::IsSelfOrAttachedTo(this->Eye->GetOwningActor(), this->GetOwningActor())))
     {
         return this->Eye;
     }
@@ -81,7 +101,7 @@ Jafg::AEyeComponent* Jafg::AAvatarComponent::GetEye() const noexcept
 
 void Jafg::AAvatarComponent::SetEye(AEyeComponent* NewEye) noexcept
 {
-    check(!NewEye || !this->IsOwningActorValid() || &NewEye->GetOwningActor() == &this->GetOwningActor())
+    check(!NewEye || !this->IsOwningActorValid() || ::IsSelfOrAttachedTo(NewEye->GetOwningActor(), this->GetOwningActor()))
     this->Eye = NewEye;
 }
 

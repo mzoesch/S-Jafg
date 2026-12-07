@@ -82,15 +82,27 @@ struct LMeshSceneCollisionInfo final
     EColliderShape Fallback{ EColliderShape::Triangles };
 };
 
+//#
+//# The pbr material that the primitives of a scene are drawn with when they name none that exists and the projection
+//# has no override (@see #LMeshSceneProjectionInfo::OverridePbrMaterialInstance). Of the namespace of the file of the
+//# mesh; e.g., Plugins/Jgc/Content/Materials/Default.pbr.json for the scenes of Jgc.
+//#
+inline constexpr LStringView MeshSceneDefaultMaterial{ "Materials/Default" };
+
 struct LMeshSceneProjectionInfo final
 {
-    //# The material of every static mesh component. glTF materials are not read (yet).
-    LPbrMaterialInstanceRef PbrMaterialInstance;
-    //# Used if #PbrMaterialInstance is not set.
-    LMaterialInstanceRef MaterialInstance;
+    //#
+    //# Every primitive is drawn with the pbr material that it names (@see LStaticMesh::GetPrimitiveMaterialNames; in
+    //# Blender the material of its slot, e.g., "Materials/Window"), looked up in the namespace of the file of its mesh.
+    //# Primitives that name none, or one that does not exist (logged), are drawn with the material of their static
+    //# mesh component: this one if set, else #OverrideMaterialInstance, else #MeshSceneDefaultMaterial.
+    //#
+    LPbrMaterialInstanceRef OverridePbrMaterialInstance;
+    //# Used if #OverridePbrMaterialInstance is not set.
+    LMaterialInstanceRef OverrideMaterialInstance;
     //#
     //# Called for every component that is created for a node. Right after its name, transform, mesh and
-    //# material were set; before its children are projected. Use it to override the material, etc.
+    //# materials were set; before its children are projected. Use it to change the materials, etc.
     //# Static mesh components for nodes with a mesh, plain scene components for nodes without one.
     //#
     TFunction<void(ASceneComponent& Comp, LMeshSceneNode const& Node)> OnNodeProjected;

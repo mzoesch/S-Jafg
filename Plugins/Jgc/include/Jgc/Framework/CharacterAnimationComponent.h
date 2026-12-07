@@ -47,7 +47,7 @@ NODISCARD JGC_API LStringView LexToString(ECharacterAnimationState State) noexce
 //# Locomotion clips are played at the rate that matches the speed of the character (@see #RunningClipSpeed), and
 //# backwards when the character moves backwards. The head follows the pitch of the view.
 //#
-//# Purely cosmetic: Reads the movement, never changes it.
+//# Purely cosmetic: Reads the movement, never changes it. Except for the head eye while seated (see #bSeatedEye).
 //#
 DECLARE_JAFG_CLASS()
 class JGC_API ACharacterAnimationComponent: public Jafg::AActorComponent
@@ -116,11 +116,18 @@ public:
     CLASS_FIELD(EditorEditable)
     f32 BlendTime{ 0.2f };
 
-    //# How much of the pitch of the view the head follows. In [0, 1].
+    //# How much of the pitch of the view the head follows (seated: of the turn of the eye). In [0, 1].
     CLASS_FIELD(EditorEditable)
     f32 HeadPitchFollow{ 0.8f };
     //# The joints that share the pitch of the head, from the neck up. Rigify names by default.
     TArray<LString> HeadJoints{ "DEF-spine.004", "DEF-spine.005", "DEF-spine.006" };
+    //#
+    //# Whether the head eye of the movement moves with the head while seated: As far as the seated pose moves the
+    //# last of #HeadJoints away from where it is when standing (see
+    //# #Jafg::ACharacterMovementComponent::SetEyeOffsetOverride). So that the first person view is where the head is.
+    //#
+    CLASS_FIELD(EditorEditable)
+    bool bSeatedEye{ true };
 
 private:
 
@@ -130,10 +137,16 @@ private:
     //# The speed at which a clip plays at its authored rate. Empty for clips that do not depend on the speed.
     NODISCARD std::optional<f32> GetClipSpeed(LStringView Clip) const noexcept;
     void ApplyHeadPitch(Jafg::ASkeletalMeshComponent& Body, std::span<Jafg::LJointTransform> Pose) const;
+    //# @see #bSeatedEye
+    void UpdateSeatedEye() noexcept;
+    //# Relative to the root. Empty if the body has no head joint or no pose yet.
+    NODISCARD std::optional<LVec3F> ComputeSeatedEyeOffset() const noexcept;
 
     Jafg::ACharacterMovementComponent* Movement{};
     Jafg::ASkeletalMeshComponent* Body{};
     bool bModifierInstalled{};
+    //# Whether the eye offset of the movement was set by this component.
+    bool bOverridesEye{};
 
     ECharacterAnimationState State{ ECharacterAnimationState::None };
     //# The clip that was started for #State. Empty: the rest pose.

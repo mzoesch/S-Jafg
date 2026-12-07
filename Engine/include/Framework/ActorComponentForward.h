@@ -85,6 +85,13 @@ struct LDrawPacket final
     LPbrMaterialInstance const* Pbr{};
     //# Mesh draws with a pbr material only. Its plan for this frame (see LPbrMaterialInstance::GetDrawPlan).
     LPbrDrawPlan Plan{};
+    //#
+    //# Mesh draws only. The one primitive of #Mesh to draw, counted over all of its meshes (e.g., the one that has a
+    //# material of its own). #AllPrimitives: All of them.
+    //#
+    u32 Primitive{ AllPrimitives };
+
+    static constexpr u32 AllPrimitives{ std::numeric_limits<u32>::max() };
 
     NODISCARD FORCEINLINE constexpr bool IsCustom() const noexcept { return !this->Mesh; }
 };

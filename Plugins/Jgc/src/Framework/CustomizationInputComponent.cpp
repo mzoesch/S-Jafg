@@ -97,7 +97,7 @@ void Jgc::ACustomizationInputComponent::ParentTick(f32 Dt)
         .ZoomStep = this->OrbitZoomStep,
         .bZoomOnlyWhileHeld = false,
         .RecenterThreshold = 0.0f,
-        });
+        }, Dt);
 }
 
 bool Jgc::ACustomizationInputComponent::ActivateUserInputContext() noexcept

@@ -225,7 +225,7 @@ Jafg::AActor& Jgc::SpawnCustomizationStation(Jafg::LWorld& World, LWorldVec3 con
             , "Interactables/CharacterCustomization.glb"
             , Root
             , {
-                .PbrMaterialInstance = World.GetMutableFrontend().GetSubsystemChecked<Jafg::JMaterialSubsystem>()
+                .OverridePbrMaterialInstance = World.GetMutableFrontend().GetSubsystemChecked<Jafg::JMaterialSubsystem>()
                     ->GetPbrInstance(JgcInfo, "Materials/MetalPlates001"),
                 .Collision = Jafg::LMeshSceneCollisionInfo{
                     .Layer = Jafg::EPhysicsLayer::Static,

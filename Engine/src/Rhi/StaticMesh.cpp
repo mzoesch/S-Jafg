@@ -380,6 +380,15 @@ Jafg::LStaticMesh::EResult Jafg::LStaticMesh::LoadToHost(bool bLoadConvex, LPull
     this->HostMeshes = std::move(Meshes);
     check(this->IsOnHost())
 
+    this->PrimitiveMaterialNames.clear();
+    for (auto const& Mesh: this->HostMeshes)
+    {
+        for (auto const& Primitive: Mesh.Primitives)
+        {
+            this->PrimitiveMaterialNames.push_back(Primitive.MaterialName);
+        }
+    }
+
     /* All primitives of all meshes share the space of this mesh. */
     {
         TArray<LCurvaturePrimitive> CurvaturePrimitives;
@@ -780,7 +789,14 @@ void RecordMeshGeometry(Jafg::LActorRenderInfo const& Info, Jafg::LDrawPacket co
     Jafg::BindActorMeshMaterial(Info, Packet.Model, Instance
         , Packet.Pbr ? Packet.Pbr->GetBindlessIndex() : rhi::invalid_resource_index);
     Info.SetPolygonMode(Info.DefaultPerspectivePolygonMode);
-    Packet.Mesh->DrawIndexed(Info);
+    if (Packet.Primitive == Jafg::LDrawPacket::AllPrimitives)
+    {
+        Packet.Mesh->DrawIndexed(Info);
+    }
+    else
+    {
+        Packet.Mesh->DrawPrimitive(Info, Packet.Primitive);
+    }
 }
 
 } /* ~Namespace <Anonymous> */
@@ -976,34 +992,82 @@ void Jafg::LStaticMesh::DrawIndexed(LRenderInfo const& Info) const
     }
 }
 
+namespace
+{
+
+//# Draws one primitive of a mesh of an actor. Binds only the buffers that the pass has not bound, while it tracks them.
+void DrawActorPrimitive(Jafg::LActorRenderInfo const& Info, Jafg::LStaticMesh::DevicePrimitive const& Primitive)
+{
+    check(Primitive.IndexCount > 0)
+    check(*Primitive.Vertices && *Primitive.Indices)
+
+    /* E.g., the same mesh of many drawables one after another. */
+    auto& Bound{Info.Bound};
+    if (!Bound.bTrack || Bound.VertexBuffer != *Primitive.Vertices)
+    {
+        Info.CommandBuffer.bindVertexBuffers(0, *Primitive.Vertices, {0});
+        Bound.VertexBuffer = *Primitive.Vertices;
+    }
+    if (!Bound.bTrack || Bound.IndexBuffer != *Primitive.Indices)
+    {
+        Info.CommandBuffer.bindIndexBuffer(*Primitive.Indices, 0, vk::IndexTypeValue<decltype(Jafg::LStaticMesh::HostPrimitive::Indices)::value_type>::value);
+        Bound.IndexBuffer = *Primitive.Indices;
+    }
+
+    /* Instanced only when drawn into several views at once. */
+    Info.CommandBuffer.drawIndexed(Primitive.IndexCount, Info.InstanceCount, 0, 0, Info.FirstInstance);
+    STAT_COUNT_DRAW_CALLS(1)
+}
+
+} /* ~Namespace <Anonymous> */
+
 void Jafg::LStaticMesh::DrawIndexed(LActorRenderInfo const& Info) const
 {
     check(this->IsOnDevice())
     check(Info.InstanceCount > 0)
 
-    auto& Bound{Info.Bound};
     for (auto& Mesh: this->DeviceMeshes)
     {
         for (auto& Primitive: Mesh.Primitives)
         {
-            check(Primitive.IndexCount > 0)
-            check(*Primitive.Vertices && *Primitive.Indices)
-
-            /* E.g., the same mesh of many drawables one after another. */
-            if (!Bound.bTrack || Bound.VertexBuffer != *Primitive.Vertices)
-            {
-                Info.CommandBuffer.bindVertexBuffers(0, *Primitive.Vertices, {0});
-                Bound.VertexBuffer = *Primitive.Vertices;
-            }
-            if (!Bound.bTrack || Bound.IndexBuffer != *Primitive.Indices)
-            {
-                Info.CommandBuffer.bindIndexBuffer(*Primitive.Indices, 0, vk::IndexTypeValue<decltype(this->HostMeshes[0].Primitives[0].Indices)::value_type>::value);
-                Bound.IndexBuffer = *Primitive.Indices;
-            }
-
-            /* Instanced only when drawn into several views at once. */
-            Info.CommandBuffer.drawIndexed(Primitive.IndexCount, Info.InstanceCount, 0, 0, Info.FirstInstance);
-            STAT_COUNT_DRAW_CALLS(1)
+            ::DrawActorPrimitive(Info, Primitive);
         }
     }
+}
+
+void Jafg::LStaticMesh::DrawPrimitive(LActorRenderInfo const& Info, u32 Primitive) const
+{
+    check(this->IsOnDevice())
+    check(Info.InstanceCount > 0)
+
+    for (auto& Mesh: this->DeviceMeshes)
+    {
+        if (Primitive < Mesh.Primitives.size())
+        {
+            ::DrawActorPrimitive(Info, Mesh.Primitives[Primitive]);
+            return;
+        }
+        Primitive -= static_cast<u32>(Mesh.Primitives.size());
+    }
+    checkNoEntry()
+}
+
+u32 Jafg::LStaticMesh::GetPrimitiveCount() const noexcept
+{
+    u32 Count{0};
+    if (this->IsOnDevice())
+    {
+        for (auto const& Mesh: this->DeviceMeshes)
+        {
+            Count += static_cast<u32>(Mesh.Primitives.size());
+        }
+    }
+    else
+    {
+        for (auto const& Mesh: this->HostMeshes)
+        {
+            Count += static_cast<u32>(Mesh.Primitives.size());
+        }
+    }
+    return Count;
 }

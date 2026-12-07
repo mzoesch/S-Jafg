@@ -1019,8 +1019,12 @@ void Jafg::ACharacterMovementComponent::UpdatePresentation(f32 Dt)
 
     if (auto* Head{this->GetHeadEye()})
     {
-        LWorldVec3 const HeadOffset{0.0f, this->PresentedEyeHeight + this->StepSmoothingOffset, 0.0f};
-        LWorldQuat const HeadRotation{bFreeRotation ? maths::identity<LWorldQuat> : Movement::PitchToRotation(Pitch)};
+        LWorldVec3 const HeadOffset{this->EyeOffsetOverride
+            ? LWorldVec3{*this->EyeOffsetOverride}
+            : LWorldVec3{0.0f, this->PresentedEyeHeight + this->StepSmoothingOffset, 0.0f}};
+        LWorldQuat const HeadRotation{this->EyeRotationOverride
+            ? *this->EyeRotationOverride
+            : bFreeRotation ? maths::identity<LWorldQuat> : Movement::PitchToRotation(Pitch)};
         if (Head->GetLocalTranslation() != HeadOffset)
         {
             Head->SetLocalTranslationByTeleport(HeadOffset);

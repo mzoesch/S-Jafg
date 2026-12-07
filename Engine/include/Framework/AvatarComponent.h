@@ -42,11 +42,15 @@ public:
 
     //#
     //# The eye that the controller of this avatar sees through. Switch it for other perspectives (e.g., first and
-    //# third person). Falls back to the first eye in the hierarchy of the actor if none was set.
+    //# third person). Falls back to the first eye in the hierarchy of the actor if none was set, or if the eye was of
+    //# an attached actor that is no longer attached.
     //# @return Null if the actor has no eye at all.
     //#
     NODISCARD AEyeComponent* GetEye() const noexcept;
-    //# @param NewEye Must be part of the actor of this avatar. Null to use the first eye of the actor.
+    //#
+    //# @param NewEye Part of the actor of this avatar or of an actor that is attached to it (e.g., the head of the
+    //#               driver of a vehicle). Null to use the first eye of the actor.
+    //#
     void SetEye(AEyeComponent* NewEye) noexcept;
 
     //# Calls #Fn for every eye in the hierarchy of the actor of this avatar.

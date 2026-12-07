@@ -32,29 +32,28 @@ NODISCARD constexpr u8 ToPathBit(EAnimationPath Path) noexcept
 }
 
 //#
-//# Sets the properties of the component of a target that the target animates (its AnimatedPaths) to the given
-//# values. The others keep theirs. Nothing happens if nothing changes.
+//# Sets the properties of a target component that are animated (#Paths, bits of #EAnimationPath) to the given values.
+//# The others keep theirs. Nothing happens if nothing changes.
 //#
-template<typename TTarget>
-void MoveTarget(TTarget const& Target, LWorldVec3 const& T, LWorldQuat const& R, LWorldVec3 const& S) noexcept
+void MoveTarget(ASceneComponent& Component, u8 Paths, LWorldVec3 const& T, LWorldQuat const& R, LWorldVec3 const& S) noexcept
 {
-    LWorldTrans const& Current{Target.Component->GetLocalTransform()};
+    LWorldTrans const& Current{Component.GetLocalTransform()};
     LWorldTrans Local{Current};
-    if (Target.AnimatedPaths & ::Jafg::ToPathBit(EAnimationPath::Translation))
+    if (Paths & ::Jafg::ToPathBit(EAnimationPath::Translation))
     {
         Local.t = T;
     }
-    if (Target.AnimatedPaths & ::Jafg::ToPathBit(EAnimationPath::Rotation))
+    if (Paths & ::Jafg::ToPathBit(EAnimationPath::Rotation))
     {
         Local.r = R;
     }
-    if (Target.AnimatedPaths & ::Jafg::ToPathBit(EAnimationPath::Scale))
+    if (Paths & ::Jafg::ToPathBit(EAnimationPath::Scale))
     {
         Local.s = S;
     }
     if (Local.t != Current.t || Local.r != Current.r || Local.s != Current.s)
     {
-        Target.Component->SetLocalTransformByTeleport(Local);
+        Component.SetLocalTransformByTeleport(Local);
     }
 }
 
@@ -66,11 +65,14 @@ void Jafg::AMeshSceneAnimationComponent::ParentTick(f32 Dt)
 {
     Super::ParentTick(Dt);
 
-    this->BlockedCooldownRemaining = maths::max(this->BlockedCooldownRemaining - Dt, 0.0f);
-    if (this->StoppedRate && this->BlockedCooldownRemaining <= 0.0f)
+    for (LTrack& Track: this->Tracks)
     {
-        /* Free again. */
-        this->Player.SetCurrentRate(*std::exchange(this->StoppedRate, std::nullopt));
+        Track.BlockedCooldownRemaining = maths::max(Track.BlockedCooldownRemaining - Dt, 0.0f);
+        if (Track.StoppedRate && Track.BlockedCooldownRemaining <= 0.0f)
+        {
+            /* Free again. */
+            Track.Player.SetCurrentRate(*std::exchange(Track.StoppedRate, std::nullopt));
+        }
     }
 
     this->UpdatePose(Dt);
@@ -80,58 +82,64 @@ void Jafg::AMeshSceneAnimationComponent::OnSqueezing(LCharacterSqueeze const& Sq
 {
     Super::OnSqueezing(Squeeze);
 
-    if (this->BlockedBehavior == EMeshSceneAnimationBlocked::Crush || !this->Player.IsPlaying())
+    if (this->BlockedBehavior == EMeshSceneAnimationBlocked::Crush)
     {
         return;
     }
 
-    /* Only the parts that this component moves are its business (e.g., not the deck of a ship that flies). */
-    auto const IsAnimatedPart{[this](AActorComponent const* Squeezer)
+    for (LTrack& Track: this->Tracks)
     {
-        for (auto const* It{DynamicCast<ASceneComponent>(Squeezer)}; It; It = It->GetParent())
+        /* Only the clips that move the parts in question (e.g., not the deck of a ship that flies, nor its other doors). */
+        LAnimationPlayer& Player{Track.Player};
+        if (!Player.IsPlaying() || !std::ranges::any_of(Squeeze.Squeezers, [&](AActorComponent const* Squeezer) { return this->Moves(Track, Squeezer); }))
         {
-            if (std::ranges::any_of(this->Targets, [It](LTarget const& Target) { return Target.Component == It && Target.AnimatedPaths != 0; }))
+            continue;
+        }
+
+        switch (this->BlockedBehavior)
+        {
+        case EMeshSceneAnimationBlocked::Stop:
+        {
+            if (!Track.StoppedRate && Player.GetCurrentRate() != 0.0f)
             {
-                return true;
+                LOG_VERBOSE(LogAnimation, "[{}]: Blocked. Holding [{}].", this->GetNameAsString(), Track.Clip->Name)
+                Track.StoppedRate = Player.GetCurrentRate();
+                Player.SetCurrentRate(0.0f);
             }
+            /* Held until nothing squeezes for a while. */
+            Track.BlockedCooldownRemaining = this->BlockedCooldown;
+            break;
         }
-        return false;
-    }};
-    if (!std::ranges::any_of(Squeeze.Squeezers, IsAnimatedPart))
-    {
-        return;
+        case EMeshSceneAnimationBlocked::Reverse:
+        {
+            /* The parts squeeze for a moment while they turn around. That is the same blockage. */
+            if (Track.BlockedCooldownRemaining <= 0.0f && !Player.HasCurrentClipFinished() && Player.GetCurrentRate() != 0.0f)
+            {
+                LOG_VERBOSE(LogAnimation, "[{}]: Blocked. Reversing [{}].", this->GetNameAsString(), Track.Clip->Name)
+                Player.SetCurrentRate(-Player.GetCurrentRate());
+                Track.BlockedCooldownRemaining = this->BlockedCooldown;
+            }
+            break;
+        }
+        default:
+        {
+            break;
+        }
+        }
     }
+}
 
-    switch (this->BlockedBehavior)
+bool Jafg::AMeshSceneAnimationComponent::Moves(LTrack const& Track, AActorComponent const* Component) const
+{
+    LBoundClip const& Bound{this->GetBoundClip(*Track.Clip)};
+    for (auto const* It{DynamicCast<ASceneComponent>(Component)}; It; It = It->GetParent())
     {
-    case EMeshSceneAnimationBlocked::Stop:
-    {
-        if (!this->StoppedRate && this->Player.GetCurrentRate() != 0.0f)
+        if (std::ranges::any_of(Bound.Animated, [&](auto const& Animated) { return this->Targets[Animated.first].Component == It; }))
         {
-            LOG_VERBOSE(LogAnimation, "[{}]: Blocked. Holding [{}].", this->GetNameAsString(), this->Player.GetCurrentClip() ? this->Player.GetCurrentClip()->Name : LString{})
-            this->StoppedRate = this->Player.GetCurrentRate();
-            this->Player.SetCurrentRate(0.0f);
+            return true;
         }
-        /* Held until nothing squeezes for a while. */
-        this->BlockedCooldownRemaining = this->BlockedCooldown;
-        break;
     }
-    case EMeshSceneAnimationBlocked::Reverse:
-    {
-        /* The parts squeeze for a moment while they turn around. That is the same blockage. */
-        if (this->BlockedCooldownRemaining <= 0.0f && !this->Player.HasCurrentClipFinished() && this->Player.GetCurrentRate() != 0.0f)
-        {
-            LOG_VERBOSE(LogAnimation, "[{}]: Blocked. Reversing [{}].", this->GetNameAsString(), this->Player.GetCurrentClip() ? this->Player.GetCurrentClip()->Name : LString{})
-            this->Player.SetCurrentRate(-this->Player.GetCurrentRate());
-            this->BlockedCooldownRemaining = this->BlockedCooldown;
-        }
-        break;
-    }
-    default:
-    {
-        break;
-    }
-    }
+    return false;
 }
 
 #if JAFG_WITH_EDITOR
@@ -251,77 +259,152 @@ bool Jafg::AMeshSceneAnimationComponent::Play(LStringView Clip, LAnimationPlayPa
 
 void Jafg::AMeshSceneAnimationComponent::Play(LAnimationClipRef Clip, LAnimationPlayParams const& Params /* = DefaultPlayParams */)
 {
+    if (!Clip)
+    {
+        this->Stop(Params.BlendTime);
+        return;
+    }
+
+    /* Its own player, moved to the end: Of clips that animate the same parts, the one played last wins. */
+    auto It{std::ranges::find(this->Tracks, Clip, &LTrack::Clip)};
+    if (It == this->Tracks.end())
+    {
+        this->Tracks.push_back(LTrack{.Clip = Clip});
+    }
+    else
+    {
+        std::rotate(It, std::next(It), this->Tracks.end());
+    }
+    LTrack& Track{this->Tracks.back()};
+
     /* A new request: Whatever blocked the previous one is forgotten. */
-    this->StoppedRate.reset();
-    this->BlockedCooldownRemaining = 0.0f;
-    this->Player.Play(std::move(Clip), Params);
+    Track.StoppedRate.reset();
+    Track.BlockedCooldownRemaining = 0.0f;
+    Track.Player.Play(std::move(Clip), Params);
+}
+
+void Jafg::AMeshSceneAnimationComponent::Stop(f32 BlendTime /* = 0.0f */)
+{
+    for (LTrack& Track: this->Tracks)
+    {
+        Track.StoppedRate.reset();
+        Track.BlockedCooldownRemaining = 0.0f;
+        Track.Player.Stop(BlendTime);
+    }
 }
 
 void Jafg::AMeshSceneAnimationComponent::Reset()
 {
-    this->StoppedRate.reset();
-    this->BlockedCooldownRemaining = 0.0f;
-    this->Player.Reset();
+    this->Tracks.clear();
     for (LTarget const& Target: this->Targets)
     {
-        ::Jafg::MoveTarget(Target, Target.Rest.t, Target.Rest.r, Target.Rest.s);
+        ::Jafg::MoveTarget(*Target.Component, Target.AnimatedPaths, Target.Rest.t, Target.Rest.r, Target.Rest.s);
     }
+}
+
+Jafg::AMeshSceneAnimationComponent::LTrack const* Jafg::AMeshSceneAnimationComponent::FindTrack(LStringView Clip) const noexcept
+{
+    LAnimationClipRef const Found{this->FindClip(Clip)};
+    if (!Found)
+    {
+        return nullptr;
+    }
+    auto const It{std::ranges::find(this->Tracks, Found, &LTrack::Clip)};
+    return It == this->Tracks.end() ? nullptr : &*It;
+}
+
+Jafg::LAnimationPlayer* Jafg::AMeshSceneAnimationComponent::FindPlayer(LStringView Clip) noexcept
+{
+    LTrack const* const Track{this->FindTrack(Clip)};
+    return Track ? &const_cast<LTrack*>(Track)->Player : nullptr;
+}
+
+Jafg::LAnimationPlayer const* Jafg::AMeshSceneAnimationComponent::FindPlayer(LStringView Clip) const noexcept
+{
+    LTrack const* const Track{this->FindTrack(Clip)};
+    return Track ? &Track->Player : nullptr;
 }
 
 void Jafg::AMeshSceneAnimationComponent::UpdatePose(f32 Dt)
 {
-    /* In the rest pose. Nothing moves. */
-    if (!this->Player.IsPlaying())
+    bool bAny{false};
+    for (LTrack& Track: this->Tracks)
     {
-        return;
+        if (Track.Player.IsPlaying())
+        {
+            Track.Player.Advance(Dt * this->PlayRate);
+            bAny = true;
+        }
     }
-
-    this->Player.Advance(Dt * this->PlayRate);
-    this->ApplyPose();
+    /* Else in the rest pose. Nothing moves. */
+    if (bAny)
+    {
+        this->ApplyPose();
+    }
 }
 
 void Jafg::AMeshSceneAnimationComponent::ApplyPose()
 {
-    this->Player.Evaluate(this->Skeleton, [this](LAnimationClip const& Clip) -> LAnimationClipBinding const&
+    for (LTrack const& Track: this->Tracks)
     {
-        return this->GetBinding(Clip);
-    }, this->Pose);
-    check(this->Pose.size() == this->Targets.size())
+        if (!Track.Player.IsPlaying())
+        {
+            continue;
+        }
 
-    for (auto Idx{0uz}; Idx < this->Targets.size(); ++Idx)
-    {
-        LTarget const& Target{this->Targets[Idx]};
-        LJointTransform const& Joint{this->Pose[Idx]};
-        LJointTransform const& Rest{this->Skeleton.Joints[Idx].Rest};
-        /* The rest pose exactly as it was (the pose is single precision, the world might not be). */
-        ::Jafg::MoveTarget(Target
-            , Joint.T == Rest.T ? Target.Rest.t : LWorldVec3{Joint.T}
-            , Joint.R == Rest.R ? Target.Rest.r : LWorldQuat{Joint.R}
-            , Joint.S == Rest.S ? Target.Rest.s : LWorldVec3{Joint.S}
-            );
+        Track.Player.Evaluate(this->Skeleton, [this](LAnimationClip const& Clip) -> LAnimationClipBinding const&
+        {
+            return this->GetBoundClip(Clip).Binding;
+        }, this->Pose);
+        check(this->Pose.size() == this->Targets.size())
+
+        /* Only what the clip animates. The parts of other clips are theirs. */
+        for (auto const& [Idx, Paths]: this->GetBoundClip(*Track.Clip).Animated)
+        {
+            LTarget const& Target{this->Targets[Idx]};
+            LJointTransform const& Joint{this->Pose[Idx]};
+            LJointTransform const& Rest{this->Skeleton.Joints[Idx].Rest};
+            /* The rest pose exactly as it was (the pose is single precision, the world might not be). */
+            ::Jafg::MoveTarget(*Target.Component, Paths
+                , Joint.T == Rest.T ? Target.Rest.t : LWorldVec3{Joint.T}
+                , Joint.R == Rest.R ? Target.Rest.r : LWorldQuat{Joint.R}
+                , Joint.S == Rest.S ? Target.Rest.s : LWorldVec3{Joint.S}
+                );
+        }
     }
 }
 
-Jafg::LAnimationClipBinding const& Jafg::AMeshSceneAnimationComponent::GetBinding(LAnimationClip const& Clip) const
+Jafg::AMeshSceneAnimationComponent::LBoundClip const& Jafg::AMeshSceneAnimationComponent::GetBoundClip(LAnimationClip const& Clip) const
 {
     auto [It, bInserted]{this->Bindings.try_emplace(&Clip)};
     if (bInserted)
     {
-        It->second = LAnimationClipBinding::Bind(Clip, this->Skeleton);
-        for (auto const& Entry: It->second.Entries)
+        LBoundClip& Bound{It->second};
+        Bound.Binding = LAnimationClipBinding::Bind(Clip, this->Skeleton);
+        for (auto const& Entry: Bound.Binding.Entries)
         {
-            this->Targets[Entry.Joint].AnimatedPaths |= ::Jafg::ToPathBit(Clip.Channels[Entry.Channel].Path);
+            u8 const Path{::Jafg::ToPathBit(Clip.Channels[Entry.Channel].Path)};
+            this->Targets[Entry.Joint].AnimatedPaths |= Path;
+            auto Animated{std::ranges::find(Bound.Animated, static_cast<u32>(Entry.Joint), &std::pair<u32, u8>::first)};
+            if (Animated == Bound.Animated.end())
+            {
+                Bound.Animated.emplace_back(static_cast<u32>(Entry.Joint), Path);
+            }
+            else
+            {
+                Animated->second |= Path;
+            }
         }
 
-        if (It->second.Entries.empty())
+        if (Bound.Binding.Entries.empty())
         {
             LOG_WARNING(LogAnimation, "[{}]: Clip [{}] does not animate any of the [{}] nodes. Is it made for another scene?"
                 , this->GetNameAsString(), Clip.Name, this->Targets.size())
         }
-        else if (It->second.UnboundChannels > 0)
+        else if (Bound.Binding.UnboundChannels > 0)
         {
             LOG_VERBOSE(LogAnimation, "[{}]: [{}] channels of clip [{}] animate nodes that are no targets. They are ignored."
-                , this->GetNameAsString(), It->second.UnboundChannels, Clip.Name)
+                , this->GetNameAsString(), Bound.Binding.UnboundChannels, Clip.Name)
         }
     }
     return It->second;
@@ -356,10 +439,18 @@ struct LMeshSceneAnimationControlsState final
         return Clips.empty() ? nullptr : Clips.front();
     }
 
-    //# Whether #Clip is the clip that plays.
-    NODISCARD bool IsCurrent(LAnimationClip const* Clip) const noexcept
+    //# The player of the clip of the controls. Null if it was not played (yet).
+    NODISCARD LAnimationPlayer* GetPlayer() const
     {
-        return Clip && this->Comp->GetPlayer().GetCurrentClip() == Clip;
+        LAnimationClipRef const Clip{this->GetClip()};
+        return Clip ? this->Comp->FindPlayer(Clip->Name) : nullptr;
+    }
+
+    //# Whether #Clip plays (and is not fading out to the rest pose).
+    NODISCARD bool IsCurrent(LAnimationClip const* Clip) const
+    {
+        LAnimationPlayer const* const Player{Clip ? this->Comp->FindPlayer(Clip->Name) : nullptr};
+        return Player && Player->GetCurrentClip() == Clip;
     }
 
     //#
@@ -373,16 +464,19 @@ struct LMeshSceneAnimationControlsState final
         {
             return;
         }
-        LAnimationPlayer const& Player{this->Comp->GetPlayer()};
-        f32 const Time{Player.GetCurrentTime()};
+        LAnimationPlayer const* const Player{this->GetPlayer()};
+        f32 const Time{Player ? Player->GetCurrentTime() : 0.0f};
         bool const bContinue{this->IsCurrent(Clip.get())
             && (this->Controls->bLoop || (Direction > 0.0f ? Time < Clip->Duration : Time > 0.0f))};
         this->Comp->Play(std::move(Clip), {.BlendTime = 0.0f, .Rate = Direction, .bLoop = this->Controls->bLoop, .bRestart = !bContinue});
     }
 
-    void Pause() noexcept
+    void Pause() const
     {
-        this->Comp->GetPlayer().SetCurrentRate(0.0f);
+        if (LAnimationPlayer* const Player{this->GetPlayer()})
+        {
+            Player->SetCurrentRate(0.0f);
+        }
     }
 
     //# Moves the clip to a time and pauses it there.
@@ -398,7 +492,7 @@ struct LMeshSceneAnimationControlsState final
             this->Comp->Play(std::move(Clip), {.BlendTime = 0.0f, .Rate = 0.0f, .bLoop = this->Controls->bLoop, .StartTime = Time, .bRestart = true});
             return;
         }
-        LAnimationPlayer& Player{this->Comp->GetPlayer()};
+        LAnimationPlayer& Player{*this->GetPlayer()};
         Player.SetCurrentRate(0.0f);
         Player.SetCurrentTime(Time);
     }
@@ -409,21 +503,22 @@ struct LMeshSceneAnimationControlsState final
         if (LAnimationClipRef Clip{this->GetClip()}; this->IsCurrent(Clip.get()))
         {
             /* Playing the current clip again only changes how it plays. */
-            this->Comp->Play(std::move(Clip), {.BlendTime = 0.0f, .Rate = this->Comp->GetPlayer().GetCurrentRate(), .bLoop = bLoop});
+            this->Comp->Play(std::move(Clip), {.BlendTime = 0.0f, .Rate = this->GetPlayer()->GetCurrentRate(), .bLoop = bLoop});
         }
     }
 
     NODISCARD LString Describe() const
     {
-        LAnimationPlayer const& Player{this->Comp->GetPlayer()};
         if (this->Comp->GetClips().empty())
         {
             return "No clips";
         }
-        if (!Player.IsPlaying())
+        LAnimationPlayer const* const PlayerPtr{this->GetPlayer()};
+        if (!PlayerPtr || !PlayerPtr->IsPlaying())
         {
             return "Rest pose";
         }
+        LAnimationPlayer const& Player{*PlayerPtr};
         LAnimationClip const* const Current{Player.GetCurrentClip()};
         if (!Current)
         {
@@ -446,7 +541,7 @@ struct LMeshSceneAnimationControlsState final
 
         LAnimationClipRef const Clip{this->GetClip()};
         this->Time->SetRange(0.0, maths::max(Clip ? static_cast<f64>(Clip->Duration) : 0.0, ControlsTimeStep));
-        f64 const Value{this->IsCurrent(Clip.get()) ? static_cast<f64>(this->Comp->GetPlayer().GetCurrentTime()) : 0.0};
+        f64 const Value{this->IsCurrent(Clip.get()) ? static_cast<f64>(this->GetPlayer()->GetCurrentTime()) : 0.0};
         if (maths::abs(Value - this->Time->GetValue()) >= ControlsTimeStep * 0.5)
         {
             this->Time->SetValue(Value, false);
@@ -567,7 +662,7 @@ Jafg::Detail::LNodeFactoryBase Jafg::GetEditorNode<Jafg::LMeshSceneAnimationCont
             .Minimum(0.0)
             .Maximum(maths::max(Duration, ControlsTimeStep))
             .Step(ControlsTimeStep)
-            .Value(State->IsCurrent(Clip.get()) ? static_cast<f64>(State->Comp->GetPlayer().GetCurrentTime()) : 0.0)
+            .Value(State->IsCurrent(Clip.get()) ? static_cast<f64>(State->GetPlayer()->GetCurrentTime()) : 0.0)
             .OnValueChanged([State](f64 Value)
             {
                 State->Scrub(static_cast<f32>(Value));
