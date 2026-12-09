@@ -2329,6 +2329,7 @@ template<typename T> Detail::LNodeFactoryBase GetEditorNode(TEditorNodeCreateInf
 template<> ENGINE_API Detail::LNodeFactoryBase GetEditorNode<bool>(TEditorNodeCreateInfo<bool> const& Info) noexcept;
 template<> ENGINE_API Detail::LNodeFactoryBase GetEditorNode<f32>(TEditorNodeCreateInfo<f32> const& Info) noexcept;
 template<> ENGINE_API Detail::LNodeFactoryBase GetEditorNode<f64>(TEditorNodeCreateInfo<f64> const& Info) noexcept;
+template<> ENGINE_API Detail::LNodeFactoryBase GetEditorNode<i32>(TEditorNodeCreateInfo<i32> const& Info) noexcept;
 template<> ENGINE_API Detail::LNodeFactoryBase GetEditorNode<LVec3F>(TEditorNodeCreateInfo<LVec3F> const& Info) noexcept;
 template<> ENGINE_API Detail::LNodeFactoryBase GetEditorNode<LVec3D>(TEditorNodeCreateInfo<LVec3D> const& Info) noexcept;
 template<> ENGINE_API Detail::LNodeFactoryBase GetEditorNode<LWorldTrans>(TEditorNodeCreateInfo<LWorldTrans> const& Info) noexcept;

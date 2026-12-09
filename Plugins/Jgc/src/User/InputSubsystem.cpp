@@ -276,7 +276,10 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
                 return {};
             },});
 
-        /* While free looking: Change the distance to the vehicle. Up is positive, down negative. */
+        /*
+         * While the cursor is shown: Zoom in on what is under it. While free looking: Change the distance to the
+         * vehicle. Up is positive, down negative.
+         */
         Context->MapAction({
             .Tag = Jafg::LUserInputTag::ToTag("Zoom"),
             .Category = Jafg::EInputActionCategory::Axis1D,
@@ -653,7 +656,10 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
                 return ::ForCharacterInput(Data, [](ACharacterInputComponent& Comp) { Comp.OnFreeLookHeld(); });
             },});
 
-        /* While free looking: Change the distance to the character. Up is positive, down negative. */
+        /*
+         * While the cursor is shown: Zoom in on what is under it. While free looking: Change the distance to the
+         * character. Up is positive, down negative.
+         */
         Context->MapAction({
             .Tag = Jafg::LUserInputTag::ToTag("Zoom"),
             .Category = Jafg::EInputActionCategory::Axis1D,
@@ -670,7 +676,7 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
                     }),
             .Callback = [](Jafg::LInputCallback const& Data, Jafg::LInputActionValue& Value) -> Jafg::LOnUserInputActionResult
             {
-                return ::ForCharacterInput(Data, [&Value](ACharacterInputComponent& Comp) { Comp.OnFreeLookZoom(Value); });
+                return ::ForCharacterInput(Data, [&Value](ACharacterInputComponent& Comp) { Comp.OnZoom(Value); });
             },});
 
         /* Hold to show the cursor instead of looking around. Also on the press, so that nothing else takes it. */

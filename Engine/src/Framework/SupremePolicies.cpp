@@ -7,6 +7,7 @@
 #include "Framework/AvatarComponent.h"
 #include "Framework/AvatarStart.h"
 #include "Framework/EyeComponent.h"
+#include "Framework/GravityComponent.h"
 
 std::expected<TJxxUnique<Jafg::APersonaController>, LString> Jafg::ASupremePolicies::OnIncomingConnectionRequest(EConnectionRequest Req)
 {
@@ -131,4 +132,12 @@ Jafg::AAvatarStart const* Jafg::ASupremePolicies::GetAvatarStartFor(AActor const
         }
     }
     return nullptr;
+}
+
+LVec3F Jafg::ASupremePolicies::GetGravityAt(LWorldVec3 const& Location, AActor const* Subject) const noexcept
+{
+    return AGravityComponent::ComputeGravityAt(this->GetWorld(), Location
+        , this->PreferredGravity ? *this->PreferredGravity : this->GetPreferredGravity()
+        , Subject
+        );
 }

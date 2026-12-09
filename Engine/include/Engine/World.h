@@ -39,6 +39,7 @@ class LWorld;
 class ASupremePolicies;
 class WWorldNode;
 class ARigidComponent;
+class AGravityComponent;
 class LShadowAtlas;
 struct LLight;
 struct LSubsystemCollection;
@@ -162,6 +163,7 @@ class ENGINE_API LWorld final: public LClassOuter, public LEngineGetters
 {
     friend AActor;
     friend ARigidComponent;
+    friend AGravityComponent;
 
 public:
 
@@ -340,6 +342,8 @@ public:
 
     //# All persona controllers that live in this world.
     NODISCARD FORCEINLINE TArray<APersonaController*> const& GetPersonaControllers() const noexcept { return this->PersonaControllers; }
+    //# All gravity volumes that are attached in this world, enabled or not. @see AGravityComponent
+    NODISCARD FORCEINLINE TArray<AGravityComponent*> const& GetGravityComponents() const noexcept { return this->GravityComponents; }
     //# Jafg internal methods. Do not use. Called by the persona controllers themselves.
     void _RegisterPersonaController(APersonaController* Ctrl);
     void _UnregisterPersonaController(APersonaController* Ctrl);
@@ -491,6 +495,13 @@ private:
     LWorldCreateInfo CreateInfo;
 #endif /* JAFG_WITH_EDITOR */
 
+    //#
+    //# The physics system pulls every body with the same gravity (#ASupremePolicies::GetPreferredGravity). Before
+    //# every physics step, this adds the difference to #ASupremePolicies::GetGravityAt (e.g., gravity volumes) to
+    //# every awake dynamic rigid body as a force at its center of mass.
+    //#
+    void ApplyNonUniformGravity();
+
     //# Main thread only.
     FORCEINLINE void AcquireTickableObjectsLock() noexcept { this->TickableObjectsPutMutex = true; }
     FORCEINLINE void ReleaseTickableObjectsLock() noexcept { this->TickableObjectsPutMutex = false; }
@@ -547,6 +558,7 @@ private:
 
     LPhysicsSystem PhysicsSystem{ ESkipInit::Here };
     TArray<ARigidComponent*> RigidComponents;
+    TArray<AGravityComponent*> GravityComponents;
     TArray<APersonaController*> PersonaControllers;
 };
 

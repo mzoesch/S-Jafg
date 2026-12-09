@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Framework/Actor.h"
+#include "Framework/EyeComponent.h"
 #include "Framework/LackeyForward.h"
 #include "PersonaController.generated.h"
 
@@ -21,7 +22,8 @@ class AEyeComponent;
 //# Possession does not own anything. The lifetime of actors can be bound to a pc with #AdoptActor.
 //#
 //# The view (#GetView) follows the eye. When the eye changes (e.g., when entering a vehicle), the view blends from
-//# where it was to the new eye for the #AEyeComponent::BlendInTime of the new eye.
+//# where it was to the new eye for the #AEyeComponent::BlendInTime of the new eye. A zoom (#SetViewZoom) magnifies the
+//# view on top of that.
 //#
 DECLARE_JAFG_CLASS()
 class ENGINE_API APersonaController : public AActor
@@ -121,10 +123,19 @@ public:
     NODISCARD AEyeComponent* GetViewEye() const noexcept;
     //#
     //# What this pc sees. The presentation of the view eye, or a blend from the previous view while transitioning
-    //# to it. Use this for everything that has to match the screen (rendering, tracing under the cursor).
+    //# to it, magnified by the zoom (#GetViewZoom). Use this for everything that has to match the screen (rendering,
+    //# tracing under the cursor).
     //# @return Empty if there is no view eye.
     //#
     NODISCARD std::optional<LWorldEye> GetView() const noexcept;
+    //# #GetView without the zoom.
+    NODISCARD std::optional<LWorldEye> GetUnzoomedView() const noexcept;
+    //#
+    //# Magnifies the view (e.g., to look closer at a display), until it is set back to the identity. Whoever sets it
+    //# also resets it (e.g., the input of the possessed avatar, when the possession ends). Applies right away.
+    //#
+    FORCEINLINE constexpr void SetViewZoom(LViewZoom const& Zoom) noexcept { this->ViewZoom = Zoom; }
+    NODISCARD FORCEINLINE constexpr LViewZoom const& GetViewZoom() const noexcept { return this->ViewZoom; }
     //#
     //# The eye that the view is closest to: While blending between two eyes, the previous one until the blend is half
     //# done, the new one afterward. Otherwise #GetViewEye. E.g., to decide whether the view is inside a body.
@@ -173,6 +184,8 @@ private:
     };
     std::optional<LViewBlend> ViewBlend;
     bool bSnapNextView{};
+    //# @see #SetViewZoom
+    LViewZoom ViewZoom;
 };
 
 } /* ~Namespace Jafg */

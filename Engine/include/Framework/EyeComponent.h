@@ -54,6 +54,25 @@ ENGINE_API void StepEyeSpring(
 ENGINE_API void StepEyeRotationLag(LWorldQuat& Lag, LVec3F const& AngularVelocity, f32 Speed, f32 MaxAngle, f32 Dt) noexcept;
 
 //#
+//# A magnification of a view, e.g., to look closer at a display: A narrower field of view that is turned toward a point
+//# of the unzoomed view. @see AEyeComponent::ZoomEye, APersonaController::SetViewZoom
+//#
+struct LViewZoom final
+{
+    //# How much larger everything looks. One (or less) is no zoom.
+    f32 Magnification{ 1.0f };
+    //#
+    //# Where the zoomed view looks: A point on the image plane of the unzoomed view, in units of half its height (the
+    //# tangent of half the vertical field of view). X is right, Y is up. Zero is the center, the top edge is at Y = 1
+    //# and the right edge at X = the aspect ratio (width / height).
+    //#
+    LVec2F Center{ 0.0f };
+
+    NODISCARD FORCEINLINE constexpr bool IsIdentity() const noexcept { return this->Magnification <= 1.0f && this->Center == LVec2F{0.0f}; }
+    NODISCARD constexpr bool operator==(LViewZoom const&) const noexcept = default;
+};
+
+//#
 //# A point of view in the world, e.g., the head of a character or a camera behind a ship. It looks along its
 //# forward vector. A controller sees through the eye of the avatar that it possesses (see #AAvatarComponent::GetEye
 //# and #APersonaController::GetView).
@@ -118,6 +137,11 @@ public:
     NODISCARD static LWorldEye BlendEyes(LWorldEye const& From, LWorldEye const& To, f32 Alpha) noexcept;
     //# The rotation that looks along the front of #Eye with its up.
     NODISCARD static LWorldQuat RotationOf(LWorldEye const& Eye) noexcept;
+    //#
+    //# #Eye magnified: Its field of view narrowed by #LViewZoom::Magnification and its front turned toward
+    //# #LViewZoom::Center. The up stays as close to the one of #Eye as possible (no roll).
+    //#
+    NODISCARD static LWorldEye ZoomEye(LWorldEye const& Eye, LViewZoom const& Zoom) noexcept;
 
     //# ---------- Settings ----------
 

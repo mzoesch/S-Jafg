@@ -1110,7 +1110,7 @@ LVec3F Jafg::ACharacterMovementComponent::ComputeGravity(LWorldVec3 const& Locat
 {
     if (auto const* Policies{this->GetWorld().GetSupremePolicies()})
     {
-        return Policies->GetGravityAt(Location);
+        return Policies->GetGravityAt(Location, &this->GetOwningActor());
     }
     return this->Proxy ? ::FromJolt(this->Proxy->Subsystem.PhysicsSystem.GetGravity()) : LVec3F{0.0f};
 }

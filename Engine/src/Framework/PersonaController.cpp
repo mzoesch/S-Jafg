@@ -143,6 +143,16 @@ Jafg::AEyeComponent const* Jafg::APersonaController::GetDominantViewEye() const 
 
 std::optional<LWorldEye> Jafg::APersonaController::GetView() const noexcept
 {
+    std::optional<LWorldEye> View{this->GetUnzoomedView()};
+    if (View && !this->ViewZoom.IsIdentity())
+    {
+        View = AEyeComponent::ZoomEye(*View, this->ViewZoom);
+    }
+    return View;
+}
+
+std::optional<LWorldEye> Jafg::APersonaController::GetUnzoomedView() const noexcept
+{
     AEyeComponent const* const Eye{this->GetViewEye()};
     if (!Eye)
     {

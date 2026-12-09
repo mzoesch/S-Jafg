@@ -4,6 +4,7 @@
 
 #include "TestMaths.h"
 #include "TestMovement.h"
+#include "TestGravity.h"
 #include "TestEye.h"
 #include "TestFrustum.h"
 #include "TestStaticMesh.h"

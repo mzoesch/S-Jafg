@@ -162,21 +162,25 @@ public:
     std::optional<std::size_t> PreferredPhysicsSteps;
     NODISCARD virtual std::size_t GetPreferredPhysicsSteps() const noexcept { return 1; }
 
+    //#
+    //# The gravity of the world: everywhere outside of gravity volumes (#AGravityComponent), and the uniform gravity
+    //# of the physics system. Zero for space, where planets and ships bring their own.
+    //#
     std::optional<LVec3F> PreferredGravity;
     NODISCARD virtual LVec3F GetPreferredGravity() const noexcept { return LVec3F{0.0, -9.81, 0.0}; }
 
     //#
-    //# The gravity at a specific world translation.
+    //# The gravity at a specific world translation. Characters and dynamic rigid bodies follow it.
     //# Must be deterministic for a given world state, as it is part of client prediction.
     //#
-    //# @note Defaults to the uniform gravity of the physics system.
-    //# @see #GetPreferredGravity
+    //# @param Subject What is pulled, if anything. Volumes of the same actor do not pull it: The artificial gravity
+    //#                of a ship pulls its crew, but not the ship itself.
+    //# @note Defaults to the gravity of the world (#GetPreferredGravity), changed by every gravity volume
+    //#       (#AGravityComponent) that contains the location. See #AGravityComponent::ComputeGravityAt.
     //#
-    NODISCARD virtual LVec3F GetGravityAt(LWorldVec3 const& Location) const noexcept
-    {
-        (void)Location;
-        return this->PreferredGravity ? *this->PreferredGravity : this->GetPreferredGravity();
-    }
+    NODISCARD virtual LVec3F GetGravityAt(LWorldVec3 const& Location, AActor const* Subject) const noexcept;
+    //# The gravity at a specific world translation for no one in particular.
+    NODISCARD FORCEINLINE LVec3F GetGravityAt(LWorldVec3 const& Location) const noexcept { return this->GetGravityAt(Location, nullptr); }
 
     //# In kg/m^3. Defaults to the air at sea level on earth. Zero is vacuum.
     std::optional<f32> PreferredAirDensity;

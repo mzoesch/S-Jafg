@@ -206,6 +206,19 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
     for (auto It{this->TopLevelWidgets.rbegin()}; It != this->TopLevelWidgets.rend(); ++It)
     {
         checkCode((*It)->_check_StateInvariant())
+        /*
+         * As a parent does for its children (#WParent::Sweep): A widget that takes no inputs (e.g., a collapsed one, which
+         * has no layout to hit) is only told that the cursor left, if it had it.
+         */
+        if (!(*It)->ShouldCheckForInputs())
+        {
+            if ((*It)->_GetNodeState() & Detail::NodeStateSwept)
+            {
+                auto Reply{(*It)->Sweep({}, {})};
+                check(!Reply.IsHandled())
+            }
+            continue;
+        }
         if (auto Reply{(*It)->Sweep({}, CursorLocation)}; Reply.IsHandled())
         {
             check(CursorLocation.has_value())

@@ -21,6 +21,8 @@
 #include "Jgc/Framework/VehicleInputComponent.h"
 #include "Jgc/Owss/OwssSupremePolicies.h"
 #include "Jgc/User/Frontend/AnimationToggleDisplay.h"
+#include "Jgc/User/Frontend/DisplayShell.h"
+#include "Jgc/User/Frontend/VehicleDisplayScreens.h"
 #include "Rhi/TextureCube.h"
 
 void Jgc::JOwssGenerationSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
@@ -163,6 +165,44 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
                     });
             }
         });
+
+        /*
+         * The displays of the cockpit, in front of the pilot below the windshield (each 18 x 18 cm, 2.5 pixels per
+         * millimeter as the pad). Each can show every screen of a vehicle (picked in its menu) and starts with its own.
+         */
+        struct LCockpitDisplay final
+        {
+            LStringView Node;
+            LStringView Screen;
+        };
+        for (LCockpitDisplay const& Cockpit: std::initializer_list<LCockpitDisplay>{
+            {.Node = "DisplayUp", .Screen = "Velocity"},
+            {.Node = "DisplayLeft", .Screen = "Power"},
+            {.Node = "DisplayRight", .Screen = "Fuel"},
+            {.Node = "DisplayDown", .Screen = "Shields"},
+            })
+        {
+            auto* const Screen{Jafg::DynamicCast<Jafg::AStaticMeshComponent>(Projection.FindByName(Cockpit.Node))};
+            if (!Screen)
+            {
+                LOG_WARNING(LogJgc, "[Ship]: The cockpit has no display [{}].", Cockpit.Node)
+                continue;
+            }
+            Actor.EmplaceComponent<ADisplayComponent>([Screen, &Cockpit](ADisplayComponent& Comp)
+            {
+#if JAFG_WITH_EDITOR
+                Comp.EditorName = LString{Cockpit.Node};
+#endif /* JAFG_WITH_EDITOR */
+                Comp.SetScreen(*Screen, rhi::extent2{448, 448});
+                if (Comp.HasViewport())
+                {
+                    WDisplayShell::Open(Comp, {
+                        .Screens = VehicleDisplayScreens::All(),
+                        .Screen = LString{Cockpit.Screen},
+                        });
+                }
+            });
+        }
 
         /*
          * The view while driving. Behind and slightly above the ship. It hangs on a spring: Accelerations push it

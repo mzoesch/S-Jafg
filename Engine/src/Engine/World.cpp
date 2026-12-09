@@ -225,6 +225,7 @@ void Jafg::LWorld::Tick(f64 Dt)
     auto PhysicsUpdate{[&](f32 PhysicsStep)
     {
         STAT_CUSTOM_ZONE_FMT("WorldTick::PhysicsTick::{}", this->GetHumanReadableName())
+        this->ApplyNonUniformGravity();
         for (auto* Tickable: this->PhysicsTickableObjects)
         {
             Tickable->FixedTick(PhysicsStep, bFollowup);
@@ -289,6 +290,46 @@ void Jafg::LWorld::Tick(f64 Dt)
         {
             Ctrl->_UpdateView(static_cast<f32>(this->DeltaTime));
         }
+    }
+}
+
+void Jafg::LWorld::ApplyNonUniformGravity()
+{
+    if (!this->SupremePolicies || this->RigidComponents.empty())
+    {
+        return;
+    }
+
+    STAT_FUNCTION()
+
+    JPH::Vec3 const Uniform{this->PhysicsSystem->GetGravity()};
+    for (ARigidComponent* Comp: this->RigidComponents)
+    {
+        check(IsValidFast(*this, Comp))
+        LPhysicsBody Rigid{Comp->GetRigidObject()};
+        JPH::Body& Body{*Rigid};
+        /* Sleeping bodies rest (e.g., a ship landed on a planet). Bodies outside of the simulation are never active. */
+        if (!Body.IsDynamic() || !Body.IsActive())
+        {
+            continue;
+        }
+
+        JPH::MotionProperties const& Motion{*Body.GetMotionProperties()};
+        f32 const InverseMass{Motion.GetInverseMass()};
+        f32 const Factor{Motion.GetGravityFactor()};
+        if (!(InverseMass > 0.0f) || Factor == 0.0f)
+        {
+            continue;
+        }
+
+        JPH::RVec3 const Center{Body.GetCenterOfMassPosition()};
+        LVec3F const Gravity{this->SupremePolicies->GetGravityAt(LWorldVec3{Center.GetX(), Center.GetY(), Center.GetZ()}, &Comp->GetOwningActor())};
+        JPH::Vec3 const Difference{(JPH::Vec3{Gravity.x, Gravity.y, Gravity.z} - Uniform) * Factor};
+        if (Difference.IsNearZero(1.0e-12f))
+        {
+            continue;
+        }
+        Body.AddForce(Difference / InverseMass);
     }
 }
 

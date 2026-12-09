@@ -43,7 +43,8 @@ class WStatusHud;
 //# (see #FreeLookRecenterThreshold and #FreeLookRecenterDuration) centers the shown one again.
 //#
 //# While the cursor action is held, the mouse moves a cursor instead, and the driver can interact with what is under
-//# it (see #LInteractionCursor), as when walking around.
+//# it (see #LInteractionCursor), as when walking around. The mouse wheel then zooms in on it (e.g., to read a display
+//# of the cockpit) instead of changing the distance to the vehicle.
 //#
 DECLARE_JAFG_CLASS()
 class JGC_API AVehicleInputComponent : public Jafg::AActorComponent
@@ -82,7 +83,10 @@ public:
     bool OnInteractPressed() noexcept;
     void OnFreeLookPanHeld() noexcept { this->FreeLook.OnPanHeld(); }
     void OnVehicleLook(Jafg::LInputActionValue const& Value) noexcept;
-    //# Positive zooms in (closer to the vehicle).
+    //#
+    //# The mouse wheel. Positive zooms in: While the cursor is shown, the view on what is under it (see
+    //# #LInteractionCursor::OnZoom). Else, while free look is held, closer to the vehicle.
+    //#
     void OnVehicleZoom(Jafg::LInputActionValue const& Value) noexcept;
 
     //# The view from outside: The first eye of the actor of the vehicle (not of its driver).

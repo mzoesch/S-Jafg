@@ -186,6 +186,98 @@ Jafg::Detail::LNodeFactoryBase Jafg::GetEditorNode<f64>(TEditorNodeCreateInfo<f6
     ];
 }
 
+namespace
+{
+
+//# A row with the three components of a vector of any precision.
+template<typename TVector>
+Jafg::Detail::LNodeFactoryBase GetEditorNodeForVector3(Jafg::TEditorNodeCreateInfo<TVector> const& Info) noexcept
+{
+    using namespace Jafg;
+
+    auto SharedState{std::make_shared<LEditorRowStateExt>()};
+
+    WInput_Vector3* Input{};
+    return NewNode(Info.Viewport).template Class<WHParent>()
+        .Anchor(EAnchor::HFill)
+        .Space(1_spt)
+        .Tooltip(LString{Info.RecordTooltip})
+    [
+        EditorComponentLabel(Info.Flags, Info.Viewport, LString{Info.RecordName}, SharedState)
+        + EditorComponentContentWrapper(Info.Flags, Info.Viewport, SharedState)
+        [
+            NewNode(Info.Viewport).template Class<WInput_Vector3>(LVec3D{Info.Field}).SaveTo(&Input)
+                .Anchor(EAnchor::HFill)
+                .Enabled(JxxFieldBits::IsEditorEditable(Info.Flags))
+                .OnVectorChanged([SharedState,Default=Info.Default,Field=&Info.Field](WInput_Vector3& Self)
+                {
+                    check(SharedState)
+                    *Field = TVector{Self.Get<f64>()};
+                    check(SharedState->ResetButton)
+                    SharedState->ResetButton->SetEnabled(Default && *Field != *Default);
+                })
+        ]
+        + EditorResetButton(Info.Flags, Info.Viewport, Info.Default && Info.Field != Info.Default, [Input,Default=Info.Default](WButton& Self)
+        {
+            check(Input)
+            check(Default)
+            Input->Set(LVec3D{*Default});
+        }, LEditorRowState::Lambda<WButton>(SharedState)).SaveTo(&SharedState->ResetButton)
+    ];
+}
+
+} /* ~Namespace <Anonymous> */
+
+template<>
+Jafg::Detail::LNodeFactoryBase Jafg::GetEditorNode<LVec3F>(TEditorNodeCreateInfo<LVec3F> const& Info) noexcept
+{
+    return ::GetEditorNodeForVector3(Info);
+}
+
+template<>
+Jafg::Detail::LNodeFactoryBase Jafg::GetEditorNode<LVec3D>(TEditorNodeCreateInfo<LVec3D> const& Info) noexcept
+{
+    return ::GetEditorNodeForVector3(Info);
+}
+
+template<>
+Jafg::Detail::LNodeFactoryBase Jafg::GetEditorNode<i32>(TEditorNodeCreateInfo<i32> const& Info) noexcept
+{
+    auto SharedState{std::make_shared<LEditorRowStateExt>()};
+
+    WInput_Vector1* Input{};
+    return NewNode(Info.Viewport).Class<WHParent>()
+        .Anchor(EAnchor::HFill)
+        .Space(1_spt)
+        .Tooltip(LString{Info.RecordTooltip})
+    [
+        EditorComponentLabel(Info.Flags, Info.Viewport, LString{Info.RecordName}, SharedState)
+        + EditorComponentContentWrapper(Info.Flags, Info.Viewport, SharedState)
+        [
+            NewNode(Info.Viewport).Class<WInput_Vector1>(static_cast<i64>(Info.Field)).SaveTo(&Input)
+                .Anchor(EAnchor::HFill)
+                .Min(Info.Min ? Info.Min : std::optional<f64>{static_cast<f64>(std::numeric_limits<i32>::min())})
+                .Max(Info.Max ? Info.Max : std::optional<f64>{static_cast<f64>(std::numeric_limits<i32>::max())})
+                .SoftMin(Info.SoftMin)
+                .SoftMax(Info.SoftMax)
+                .Enabled(JxxFieldBits::IsEditorEditable(Info.Flags))
+                .OnVectorChanged([SharedState,Default=Info.Default,Field=&Info.Field](WInput_Vector1& Self)
+                {
+                    check(SharedState)
+                    *Field = static_cast<i32>(std::clamp<i64>(Self.Get<i64>(), std::numeric_limits<i32>::min(), std::numeric_limits<i32>::max()));
+                    check(SharedState->ResetButton)
+                    SharedState->ResetButton->SetEnabled(Default && *Field != *Default);
+                })
+        ]
+        + EditorResetButton(Info.Flags, Info.Viewport, Info.Default && Info.Field != Info.Default, [Input,Default=Info.Default](WButton& Self)
+        {
+            check(Input)
+            check(Default)
+            Input->Set(static_cast<i64>(*Default));
+        }, LEditorRowState::Lambda<WButton>(SharedState)).SaveTo(&SharedState->ResetButton)
+    ];
+}
+
 template<>
 Jafg::Detail::LNodeFactoryBase Jafg::GetEditorNode<LWorldTrans>(TEditorNodeCreateInfo<LWorldTrans> const& Info) noexcept
 {

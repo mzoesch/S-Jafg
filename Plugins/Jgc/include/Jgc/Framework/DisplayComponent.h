@@ -11,6 +11,8 @@ namespace Jafg
 {
 
 class AStaticMeshComponent;
+class WUserWidget;
+enum struct ENodeVisibility : u8;
 
 } /* ~Namespace Jafg */
 
@@ -42,6 +44,10 @@ SERDE_DECLARE_TRIVIAL_ENUM(EDisplayRefresh, u8,
 //# What it shows covers the texture coordinates of the mesh (their bounds, so the island may be anywhere and of any
 //# size). The island must be upright: Its smallest coordinates are the top left of the widgets.
 //#
+//# A display can be turned off (#SetOn, e.g., by a button of its widgets). Then its widgets are hidden and get no cursor,
+//# and it shows its standby image instead: The power symbol and #StandbyText, dim on black. It is drawn once (as soon as
+//# someone sees it) and never while someone points at it. Clicking it turns it on again.
+//#
 DECLARE_JAFG_CLASS()
 class JGC_API ADisplayComponent : public AInteractableComponent
 {
@@ -61,9 +67,12 @@ public:
     virtual void ParentTick(f32 Dt) override;
 
     virtual bool CanInteract(Jafg::AAvatarComponent const& Instigator) const override;
-    //# Nothing. The widgets get the clicks (they come first), this only gets clicks that no widget took.
+    //#
+    //# Turns the display on if it is off. Else nothing: The widgets get the clicks (they come first), this only gets
+    //# clicks that no widget took.
+    //#
     virtual bool Interact(Jafg::AAvatarComponent& Instigator) override;
-    //# None. The widgets say what they do.
+    //# None. The widgets say what they do, and the standby image says how to turn it on.
     virtual LString GetInteractionText() const override;
     //# No. The widgets react to the cursor themselves.
     virtual bool ShouldOutlineUnderCursor() const override { return false; }
@@ -91,6 +100,12 @@ public:
 
     //# What the widgets show has changed. They are drawn again as soon as someone sees the display.
     void MarkDirty() noexcept;
+
+    //# Turns the screen on or off (@see ADisplayComponent). Turned on, it is drawn again as soon as someone sees it.
+    void SetOn(bool bNewOn) noexcept;
+    NODISCARD FORCEINLINE constexpr bool IsOn() const noexcept { return this->bOn; }
+    //# After the display was turned on or off (@see #SetOn). With whether it is on now.
+    MULTI_EVENT_DECL_VERBOSE(ADisplayComponent, OnPowerChanged, bool bNowOn)
     //#
     //# Marks this dirty whenever the event fires (e.g., when a ramp starts to open), until this display is torn down.
     //# The event must outlive our teardown, e.g., by belonging to a component of the same actor.
@@ -105,6 +120,11 @@ public:
     //# How often the screen is drawn right now. Empty before #SetScreen.
     NODISCARD std::optional<Jafg::LViewportTextureUpdate> GetCurrentUpdate() const noexcept;
 
+    //# Whether the screen is on. @see #SetOn
+    CLASS_FIELD(EditorEditable)
+    bool bOn{ true };
+    //# What the standby image says below the power symbol while the display is off.
+    static constexpr LStringView StandbyText{ "Tap to Power On" };
     //# How often the screen is drawn while someone sees it and does not point at it.
     CLASS_FIELD(EditorEditable)
     EDisplayRefresh Refresh{ EDisplayRefresh::OnDemand };
@@ -136,12 +156,23 @@ private:
     NODISCARD Jafg::LViewportTextureUpdate ComputeUpdate() const noexcept;
     //# Writes the texture, the luminance and the mapping of the texture coordinates into the material.
     void UpdateMaterial();
+    //# What the material should glow with.
+    NODISCARD FORCEINLINE constexpr f32 GetShownLuminance() const noexcept { return maths::max(this->Luminance, 0.0f); }
+    //#
+    //# Makes the standby image, hidden. Right after the texture, as the image must not be made while the widgets of the
+    //# viewport tick (e.g., when a button of them turns the display off).
+    //#
+    void CreateStandby();
+    //# Shows the standby image instead of the widgets, or the widgets again.
+    void ShowStandby(bool bShow);
 
     Jafg::AStaticMeshComponent* Screen{};
     TUnique<Jafg::LViewportTexture> Texture;
     Jafg::LPbrMaterialInstanceRef Material;
     //# The luminance that the material has.
     f32 MaterialLuminance{ -1.0f };
+    //# Whether the display was on in the last frame (#bOn may also be changed in the editor).
+    bool bWasOn{ true };
 
     //# The bounds of the texture coordinates of the screen. What the widgets show covers them.
     LVec2F TexCoordMin{ 0.0f };
@@ -154,6 +185,11 @@ private:
 
     //# @see #MarkDirtyOn
     TArray<TFunction2<void()>> Unbinders;
+
+    //# The standby image, a widget of the viewport. @see #CreateStandby
+    Jafg::WUserWidget* Standby{};
+    //# The other widgets of the viewport that the standby image hid, with how visible they were.
+    TArray<std::pair<Jafg::WUserWidget*, Jafg::ENodeVisibility>> HiddenByStandby;
 };
 
 } /* ~Namespace Jgc */

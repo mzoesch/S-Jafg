@@ -289,6 +289,29 @@ LWorldQuat Jafg::AEyeComponent::RotationOf(LWorldEye const& Eye) noexcept
     return ::RotationFromBasis(LVec3F{Eye.front}, LVec3F{Eye.up});
 }
 
+LWorldEye Jafg::AEyeComponent::ZoomEye(LWorldEye const& Eye, LViewZoom const& Zoom) noexcept
+{
+    if (Zoom.IsIdentity())
+    {
+        return Eye;
+    }
+
+    LWorldVec3 const Front{maths::normalize(Eye.front)};
+    /* Right on the screen, as the view matrix makes it (#maths::look_at). */
+    LWorldVec3 const Right{maths::normalize(maths::cross(Front, Eye.up))};
+    LWorldVec3 const Up{maths::cross(Right, Front)};
+    LWorldReal const TanHalf{maths::tan(Eye.vert_fov * 0.5_r)};
+
+    LWorldEye Result{Eye};
+    Result.front = maths::normalize(Front
+        + Right * (static_cast<LWorldReal>(Zoom.Center.x) * TanHalf)
+        + Up * (static_cast<LWorldReal>(Zoom.Center.y) * TanHalf));
+    /* The up of the eye, without the part along the new front. */
+    Result.up = maths::normalize(Up - Result.front * maths::dot(Up, Result.front));
+    Result.vert_fov = 2.0_r * maths::atan(TanHalf / static_cast<LWorldReal>(maths::max(Zoom.Magnification, 1.0f)));
+    return Result;
+}
+
 Jafg::AEyeComponent* Jafg::AEyeComponent::FindFirstEyeIn(ASceneComponent const& Root) noexcept
 {
     if (auto* Eye{const_cast<ASceneComponent&>(Root).As<AEyeComponent>()})

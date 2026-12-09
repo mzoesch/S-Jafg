@@ -65,11 +65,11 @@ void Jgc::AVehicleInputComponent::ParentTick(f32 Dt)
         return;
     }
     this->UpdateHud();
-    this->Cursor.Update(this->GetCursorUser());
+    this->Cursor.Update(this->GetCursorUser(), Dt);
 
     /* Out of the head, free look turns the head. From outside, it turns the view around the vehicle. */
     bool const bFirstPerson{this->IsInFirstPerson()};
-    LGimbalFreeLookChange const Change{this->FreeLook.Consume({
+    LGimbalFreeLookChange Change{this->FreeLook.Consume({
         .Sensitivity = bFirstPerson ? this->DriverLookSensitivity : this->FreeLookSensitivity,
         .bInvertPitch = this->bInvertFreeLookPitch,
         .PanSensitivity = bFirstPerson ? 0.0f : this->FreeLookPanSensitivity,
@@ -79,6 +79,10 @@ void Jgc::AVehicleInputComponent::ParentTick(f32 Dt)
         .RecenterThreshold = this->FreeLookRecenterThreshold,
         .MaxTapDuration = this->FreeLookRecenterDuration,
         }, Dt)};
+    /* The cursor at an edge of the view turns the shown view after it: The head, or the view around the vehicle. */
+    LVec2F const EdgeTurn{this->Cursor.GetEdgeTurn()};
+    Change.Yaw += EdgeTurn.x;
+    Change.Pitch += EdgeTurn.y;
     if (bFirstPerson)
     {
         this->UpdateDriverLook(&Change, Dt);
@@ -196,6 +200,12 @@ void Jgc::AVehicleInputComponent::OnVehicleLook(Jafg::LInputActionValue const& V
 
 void Jgc::AVehicleInputComponent::OnVehicleZoom(Jafg::LInputActionValue const& Value) noexcept
 {
+    /* While the cursor is shown, the view zooms in on it (e.g., on a display of the cockpit). */
+    if (this->Cursor.TakesZoom())
+    {
+        this->Cursor.OnZoom(Value.GetAxis1DValue());
+        return;
+    }
     this->FreeLook.OnZoom(Value.GetAxis1DValue());
 }
 

@@ -10,6 +10,11 @@
 #include "Framework/PersonaController.h"
 #include "Framework/StaticMeshComponent.h"
 #include "Framework/Surface.h"
+#include "Nodes/Overlay.h"
+#include "Nodes/Spacer.h"
+#include "Nodes/Text.h"
+#include "Nodes/VParent.h"
+#include "Jgc/User/Frontend/DisplayShell.h"
 
 void Jgc::ADisplayComponent::OnGarbage(Jafg::EJxxRecordTearDownReason Reason)
 {
@@ -19,6 +24,8 @@ void Jgc::ADisplayComponent::OnGarbage(Jafg::EJxxRecordTearDownReason Reason)
         Unbind();
     }
     /* Its widgets with it, while what they show is still there. The screen keeps the material as long as it needs it. */
+    this->Standby = nullptr;
+    this->HiddenByStandby.clear();
     this->Texture.reset();
     this->Material = {};
     this->Screen = nullptr;
@@ -35,8 +42,13 @@ void Jgc::ADisplayComponent::ParentTick(f32 Dt)
         return;
     }
 
+    /* Also when it was changed in the editor. */
+    if (this->bOn != this->bWasOn)
+    {
+        this->SetOn(this->bOn);
+    }
     this->Texture->SetUpdate(this->ComputeUpdate());
-    if (this->Luminance != this->MaterialLuminance)
+    if (this->GetShownLuminance() != this->MaterialLuminance)
     {
         this->UpdateMaterial();
     }
@@ -50,12 +62,18 @@ bool Jgc::ADisplayComponent::CanInteract(Jafg::AAvatarComponent const& Instigato
 bool Jgc::ADisplayComponent::Interact(Jafg::AAvatarComponent& Instigator)
 {
     (void)Instigator;
-    return false;
+    if (this->bOn)
+    {
+        return false;
+    }
+    LOG_VERBOSE(LogJgc, "[{}]: Turned on by a click.", this->GetNameAsString())
+    this->SetOn(true);
+    return true;
 }
 
 LString Jgc::ADisplayComponent::GetInteractionText() const
 {
-    /* Its widgets say what they do. */
+    /* Its widgets say what they do, and the standby image says how to turn it on. */
     return {};
 }
 
@@ -63,7 +81,8 @@ void Jgc::ADisplayComponent::OnCursorOver(LInteractionCursorHit const& Hit)
 {
     Super::OnCursorOver(Hit);
 
-    if (!this->Texture || !this->Screen || !this->Screen->IsMeshValid())
+    /* Off, a click turns it on (#Interact). Its widgets get nothing. */
+    if (!this->bOn || !this->Texture || !this->Screen || !this->Screen->IsMeshValid())
     {
         return;
     }
@@ -170,6 +189,14 @@ void Jgc::ADisplayComponent::SetScreen(Jafg::AStaticMeshComponent& InScreen, rhi
         .Update = {.Mode = Jafg::EViewportTextureUpdate::OnDemand},
         });
 
+    /* Hidden until the display is turned off. If it already is (e.g., in the editor), it shows it right away. */
+    this->CreateStandby();
+    if (!this->bOn)
+    {
+        this->ShowStandby(true);
+    }
+    this->bWasOn = this->bOn;
+
     auto& Materials{*Frontend.GetSubsystemChecked<Jafg::JMaterialSubsystem>()};
     this->Material = Materials.CreateUniquePbrInstance(JgcInfo, ScreenMaterial);
     this->UpdateMaterial();
@@ -217,6 +244,94 @@ void Jgc::ADisplayComponent::MarkDirty() noexcept
     }
 }
 
+void Jgc::ADisplayComponent::SetOn(bool const bNewOn) noexcept
+{
+    bool const bChanged{bNewOn != this->bWasOn};
+    this->bOn = bNewOn;
+    this->bWasOn = bNewOn;
+    if (!bChanged)
+    {
+        return;
+    }
+
+    LOG_VERBOSE(LogJgc, "[{}]: Turned {}.", this->GetNameAsString(), bNewOn ? "on" : "off")
+    if (this->Texture)
+    {
+        /* Either way, it shows something else now (and what it showed before may be stale by now). */
+        this->ShowStandby(!bNewOn);
+        this->Texture->SetUpdate(this->ComputeUpdate());
+        this->Texture->MarkDirty();
+    }
+    this->OnPowerChanged.Broadcast(bNewOn);
+}
+
+void Jgc::ADisplayComponent::CreateStandby()
+{
+    check(this->Texture && !this->Standby)
+    Jafg::LViewport& Viewport{this->Texture->GetViewport()};
+
+    /* Sized by the screen, so that it looks the same on every display: The symbol, and the text below it. */
+    rhi::extent2 const Extent{this->Texture->GetExtent()};
+    f32 const Short{static_cast<f32>(maths::min(Extent.width, Extent.height))};
+    f32 const GlyphSize{maths::round(Short * 0.16f)};
+    f32 const TextSize{maths::round(Short * 0.075f)};
+    LColor const Dim{0x5E6B78FF_color};
+
+    this->Standby = Jafg::ConstructWidget(Jafg::TNodeStaticInit<Jafg::WUserWidget>{Viewport});
+    Jafg::WVParent* Column{};
+    this->Standby->AddChild(Jafg::NewNode(Viewport).Class<Jafg::WVParent>().SaveTo(&Column)
+        .Anchor(Jafg::EAnchor::CenterCenter)
+        .MinDesiredSize(Jafg::LNodeSize2{Jafg::ENodeSize::StaticPoints, static_cast<f32>(Extent.width), 0.0f})
+        .Unique());
+    Jafg::WOverlay* GlyphRow{};
+    Column->AddChild(Jafg::NewNode(Viewport).Class<Jafg::WOverlay>().SaveTo(&GlyphRow)
+        .Anchor(Jafg::EAnchor::HFill)
+        .MinDesiredSize(Jafg::LNodeSize2{Jafg::ENodeSize::StaticPoints, 0.0f, GlyphSize})
+        .Unique());
+    GlyphRow->AddChild(DisplayShell::CreatePowerGlyph(Viewport, GlyphSize, Dim));
+    Column->AddChild(Jafg::NewNode(Viewport).Class<Jafg::WSpacer>()
+        .MinDesiredSize(Jafg::LNodeSize2{Jafg::ENodeSize::StaticPoints, 0.0f, TextSize * 0.6f})
+        .Unique());
+    Column->AddChild(DisplayShell::CreateText(Viewport, LString{StandbyText}, TextSize, Dim, Jafg::ETextHAlign::Center));
+    this->Standby->SetVisibility(Jafg::ENodeVisibility::Collapsed);
+}
+
+void Jgc::ADisplayComponent::ShowStandby(bool const bShow)
+{
+    if (!this->Texture || !this->Standby)
+    {
+        return;
+    }
+    Jafg::LViewport& Viewport{this->Texture->GetViewport()};
+
+    if (!bShow)
+    {
+        this->Standby->SetVisibility(Jafg::ENodeVisibility::Collapsed);
+        /* Only those that are still there. */
+        auto const& Alive{Viewport.GetTopLevelWidgets()};
+        for (auto const& [Widget, Visibility]: std::exchange(this->HiddenByStandby, {}))
+        {
+            if (algo::contains(Alive, Widget))
+            {
+                Widget->SetVisibility(Visibility);
+            }
+        }
+        return;
+    }
+
+    /* Hides everything else, also what was added since the last time. */
+    this->HiddenByStandby.clear();
+    for (Jafg::WUserWidget* Widget: Viewport.GetTopLevelWidgets())
+    {
+        if (Widget != this->Standby && !Widget->IsCollapsed())
+        {
+            this->HiddenByStandby.emplace_back(Widget, Widget->GetVisibility());
+            Widget->SetVisibility(Jafg::ENodeVisibility::Collapsed);
+        }
+    }
+    this->Standby->SetVisibility(Jafg::ENodeVisibility::Visible);
+}
+
 std::optional<Jafg::LViewportTextureUpdate> Jgc::ADisplayComponent::GetCurrentUpdate() const noexcept
 {
     if (this->Texture)
@@ -230,8 +345,8 @@ Jafg::LViewportTextureUpdate Jgc::ADisplayComponent::ComputeUpdate() const noexc
 {
     using Jafg::EViewportTextureUpdate;
 
-    /* Someone uses it. */
-    if (this->Texture->IsHovered())
+    /* Someone uses it. Off, nobody can: The standby image never changes. */
+    if (this->bOn && this->Texture->IsHovered())
     {
         return {.Mode = EViewportTextureUpdate::Realtime};
     }
@@ -292,6 +407,11 @@ Jafg::LViewportTextureUpdate Jgc::ADisplayComponent::ComputeUpdate() const noexc
     {
         return {.Mode = EViewportTextureUpdate::Frozen};
     }
+    /* The standby image is drawn once. */
+    if (!this->bOn)
+    {
+        return {.Mode = EViewportTextureUpdate::OnDemand};
+    }
 
     switch (this->Refresh)
     {
@@ -326,10 +446,10 @@ void Jgc::ADisplayComponent::UpdateMaterial()
     Jafg::SSBO::BindlessPbrMaterial& Data{this->Material->MakeDirty()};
     Data.EmissionTexture = this->Texture->GetTextureIndex();
     Data.EmissionColor = LVec3F{1.0f};
-    Data.EmissionLuminance = maths::max(this->Luminance, 0.0f);
+    Data.EmissionLuminance = this->GetShownLuminance();
     /* The bounds of the texture coordinates onto the whole texture. */
     Data.UVScale = LVec2F{1.0f} / this->TexCoordSize;
     Data.UVOffset = -this->TexCoordMin / this->TexCoordSize;
     Data.Sampler = Jafg::UBO::Bindless::Sampler::LinearClampToEdge;
-    this->MaterialLuminance = this->Luminance;
+    this->MaterialLuminance = this->GetShownLuminance();
 }

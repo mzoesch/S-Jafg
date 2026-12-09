@@ -71,7 +71,7 @@ void Jgc::ACharacterInputComponent::ParentTick(f32 Dt)
         return;
     }
 
-    this->Cursor.Update(this->GetCursorUser());
+    this->Cursor.Update(this->GetCursorUser(), Dt);
     this->UpdateView(Dt);
 
     if (auto* Movement{this->GetMovementComponent()})
@@ -148,8 +148,14 @@ void Jgc::ACharacterInputComponent::OnLook(Jafg::LInputActionValue const& Value)
     this->FrameLook += Value.GetAxis2DValue();
 }
 
-void Jgc::ACharacterInputComponent::OnFreeLookZoom(Jafg::LInputActionValue const& Value) noexcept
+void Jgc::ACharacterInputComponent::OnZoom(Jafg::LInputActionValue const& Value) noexcept
 {
+    /* While the cursor is shown, the view zooms in on it. */
+    if (this->Cursor.TakesZoom())
+    {
+        this->Cursor.OnZoom(Value.GetAxis1DValue());
+        return;
+    }
     this->FreeLook.OnZoom(Value.GetAxis1DValue());
 }
 
@@ -165,7 +171,14 @@ void Jgc::ACharacterInputComponent::UpdateView(f32 Dt) noexcept
         this->FreeLook.Reset();
     }
 
-    /* In cursor mode, the mouse moves the cursor. */
+    /* In cursor mode, the mouse moves the cursor. At an edge of the view, the view follows it. */
+    if (LVec2F const Turn{this->Cursor.GetEdgeTurn()}; Turn != LVec2F{0.0f})
+    {
+        if (auto* Movement{this->GetMovementComponent()})
+        {
+            Movement->AddLookInput(LVec3F{Turn.x, Turn.y, 0.0f});
+        }
+    }
     LVec2F const Look{this->Cursor.IsActive() ? LVec2F{0.0f} : this->FrameLook};
     if (this->FreeLook.IsHeld())
     {

@@ -28,7 +28,8 @@ class WStatusHud;
 //# a local controller possesses the avatar of the actor.
 //#
 //# While the cursor action is held, the mouse no longer looks around but moves a cursor that is kept inside the
-//# view. Clicking an interactable (e.g., a vehicle) under the cursor interacts with it (see #LInteractionCursor).
+//# view. Clicking an interactable (e.g., a vehicle) under the cursor interacts with it, and the mouse wheel zooms in
+//# on it, e.g., to read a display (see #LInteractionCursor).
 //#
 //# Views: The view action switches between first and third person (see #ToggleView).
 //#
@@ -80,8 +81,11 @@ public:
     void ToggleView() noexcept;
     //# Call in every frame in which free look is held.
     void OnFreeLookHeld() noexcept { this->FreeLook.OnHeld(); }
-    //# Only while free look is held. Positive zooms in (closer to the character).
-    void OnFreeLookZoom(Jafg::LInputActionValue const& Value) noexcept;
+    //#
+    //# The mouse wheel. Positive zooms in: While the cursor is shown, the view on what is under it (see
+    //# #LInteractionCursor::OnZoom). Else, while free look is held, closer to the character.
+    //#
+    void OnZoom(Jafg::LInputActionValue const& Value) noexcept;
     void OnCursorHeld() noexcept { this->Cursor.OnHeld(); }
     //# @return Whether an interaction happened. Interactions may change the active input contexts.
     bool OnInteractPressed() noexcept;
