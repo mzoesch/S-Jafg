@@ -23,7 +23,7 @@ void Jafg::LViewport::Vk_OnLateInit()
 {
     LOG_VERBOSE(LogVulkan, "Allocating visual batch buffers.")
 
-    auto& Frontend{this->Surface.GetFrontend()};
+    auto& Frontend{this->Surface->GetFrontend()};
     check(Frontend.Vk_GetNumberOfFramesInFlight() != 0)
 
     auto SetInstance{[this](JMaterialSubsystem* Subsystem)
@@ -51,11 +51,11 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
     if constexpr (LogWidgetFramework.CompilesFor<ELogVerbosity::Verbose>)
     /* Nested viewports dispatch first, before the user input contexts. They would take the key from them. */
     if (!this->Parent)
-    if (auto Key{this->Surface.GetFrontend().GetPhysicalKey(ELogicalKey::P)})
+    if (auto Key{this->Surface->GetFrontend().GetPhysicalKey(ELogicalKey::P)})
     {
-        if (this->Surface.HasConsumableKeyState(*Key, ERawInputStateBits::Press))
+        if (this->Surface->HasConsumableKeyState(*Key, ERawInputStateBits::Press))
         {
-            this->Surface.ConsumeKey(*Key);
+            this->Surface->ConsumeKey(*Key);
             std::stringstream ss;
             for (auto* Widget : this->TopLevelWidgets)
             {
@@ -105,14 +105,14 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
 
     for (auto It{this->KeyDelegates.begin()}; It != this->KeyDelegates.end();)
     {
-        auto Key{this->Surface.GetConsumableKey(It->Key)};
+        auto Key{this->Surface->GetConsumableKey(It->Key)};
         if (!Key || !!(Key->State & It->Flags))
         {
             if (It->G)
             {
                 It->G();
             }
-            this->Surface.ConsumeWeakKey(It->Key);
+            this->Surface->ConsumeWeakKey(It->Key);
             It = this->KeyDelegates.erase(It);
             continue;
         }
@@ -123,12 +123,12 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
             {
                 It->G();
             }
-            this->Surface.ConsumeWeakKey(It->Key);
+            this->Surface->ConsumeWeakKey(It->Key);
             It = this->KeyDelegates.erase(It);
             continue;
         }
 
-        this->Surface.ConsumeWeakKey(It->Key);
+        this->Surface->ConsumeWeakKey(It->Key);
         ++It;
         continue;
     }
@@ -152,8 +152,8 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
 
     if (CursorLocation.has_value())
     {
-        if (this->Surface.HasConsumableKeyState(LPhysicalKey::FromLogical(ELogicalKey::LeftMouseButton), ERawInputStateBits::Press)
-            || this->Surface.HasConsumableKeyState(LPhysicalKey::FromLogical(ELogicalKey::RightMouseButton), ERawInputStateBits::Press))
+        if (this->Surface->HasConsumableKeyState(LPhysicalKey::FromLogical(ELogicalKey::LeftMouseButton), ERawInputStateBits::Press)
+            || this->Surface->HasConsumableKeyState(LPhysicalKey::FromLogical(ELogicalKey::RightMouseButton), ERawInputStateBits::Press))
         {
             bool bHandled{};
             for (auto It{this->TopLevelWidgets.rbegin()}; It != this->TopLevelWidgets.rend(); ++It)
@@ -162,8 +162,8 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
                 {
                     if (Reply.DoesConsume())
                     {
-                        this->Surface.ConsumeWeakKey(LPhysicalKey::FromLogical(ELogicalKey::LeftMouseButton));
-                        this->Surface.ConsumeWeakKey(LPhysicalKey::FromLogical(ELogicalKey::RightMouseButton));
+                        this->Surface->ConsumeWeakKey(LPhysicalKey::FromLogical(ELogicalKey::LeftMouseButton));
+                        this->Surface->ConsumeWeakKey(LPhysicalKey::FromLogical(ELogicalKey::RightMouseButton));
                     }
                     this->HandleReply(std::move(Reply));
                     bHandled = true;
@@ -181,8 +181,8 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
      * keys first, as a nested viewport dispatches before its parent.
      */
     else if (this->Parent && this->FocusedWidget
-        && (   this->Surface.HasConsumableKeyState(LPhysicalKey::FromLogical(ELogicalKey::LeftMouseButton), ERawInputStateBits::Press)
-            || this->Surface.HasConsumableKeyState(LPhysicalKey::FromLogical(ELogicalKey::RightMouseButton), ERawInputStateBits::Press)))
+        && (   this->Surface->HasConsumableKeyState(LPhysicalKey::FromLogical(ELogicalKey::LeftMouseButton), ERawInputStateBits::Press)
+            || this->Surface->HasConsumableKeyState(LPhysicalKey::FromLogical(ELogicalKey::RightMouseButton), ERawInputStateBits::Press)))
     {
         this->HandleReply({TClassStorage<WNode>{}});
     }
@@ -216,7 +216,7 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
 
     auto HandleEventType{[this, CursorLocation](ERawInputStateFlags Flags)
     {
-        for (auto It{this->Surface.GetMutableUnconsumedInputsDangerous().begin()}; It != this->Surface.GetMutableUnconsumedInputsDangerous().end();)
+        for (auto It{this->Surface->GetMutableUnconsumedInputsDangerous().begin()}; It != this->Surface->GetMutableUnconsumedInputsDangerous().end();)
         {
             if (!(It->State & Flags))
             {
@@ -231,7 +231,7 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
                  * same translation. Without it, aabb tests of a node in a scrolled region miss the cursor.
                  */
                 if (auto Reply{this->FocusedWidget->OnKeyEventFocused({
-                    .Frontend = this->Surface.GetFrontend(), .Surface = this->Surface, .Viewport = *this,
+                    .Frontend = this->Surface->GetFrontend(), .Surface = *this->Surface, .Viewport = *this,
                     .FocusedNode = *this->FocusedWidget,
                     .CursorLocation = CursorLocation, .Translation = this->FocusedWidget->GetTranslationFromMostOuter(),
                     }, *It)};
@@ -239,7 +239,7 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
                 {
                     if (Reply.DoesConsume())
                     {
-                        It = this->Surface.ConsumeKey(It);
+                        It = this->Surface->ConsumeKey(It);
                         this->HandleReply(std::move(Reply));
                         continue;
                     }
@@ -255,7 +255,7 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
                     if ((*It2)->ShouldCheckForInputs() && (*It2)->AabbTest({}, *CursorLocation))
                     {
                         if (auto Reply{(*It2)->OnKeyEventUnfocused({
-                            .Frontend = this->Surface.GetFrontend(), .Surface = this->Surface, .Viewport = *this,
+                            .Frontend = this->Surface->GetFrontend(), .Surface = *this->Surface, .Viewport = *this,
                             .FocusedNode = this->FocusedWidget ? *this->FocusedWidget : std::optional<std::reference_wrapper<WNode>>{},
                             .CursorLocation = CursorLocation, .Translation = maths::zero_vector<LVec2F>,
                             }, *It)};
@@ -265,7 +265,7 @@ void Jafg::LViewport::DispatchInputs(f32 Dt)
 
                             if (bConsumed)
                             {
-                                It = this->Surface.ConsumeKey(It);
+                                It = this->Surface->ConsumeKey(It);
                             }
                             this->HandleReply(std::move(Reply));
                             if (bConsumed)
@@ -323,9 +323,9 @@ std::optional<LVec2F> Jafg::LViewport::GetCursorLocation() const noexcept
     {
         return this->NestedCursorLocation;
     }
-    if (this->Surface.HasMouseLocationForOrtho())
+    if (this->Surface->HasMouseLocationForOrtho())
     {
-        return this->Surface.GetMouseLocationValue();
+        return this->Surface->GetMouseLocationValue();
     }
     return {};
 }
@@ -500,7 +500,7 @@ void Jafg::LViewport::HandleReply(LNodeReply&& Reply)
 
     if (Reply.GetCursor() != ECursor::None)
     {
-        this->Surface._SetMouseCursor(Reply.GetCursor());
+        this->Surface->_SetMouseCursor(Reply.GetCursor());
     }
     if (Reply.IsFocusValid())
     {

@@ -95,6 +95,12 @@ public:
     //# Frees a slot of #_Vk_AddTransientImageToGlobalBindlessArray for other images. The device must no longer use it.
     //#
     void _Vk_RemoveTransientImageFromGlobalBindlessArray(rhi::resource_index_t Index) noexcept;
+    //#
+    //# Public private function of jafg. Do not use.
+    //# Points a slot of #_Vk_AddTransientImageToGlobalBindlessArray to another image (e.g., a render target that was
+    //# made again in another size). The device must no longer use the slot.
+    //#
+    void _Vk_UpdateTransientImageInGlobalBindlessArray(rhi::resource_index_t Index, vk::ImageView const& ImageView) noexcept;
     //# Public private function of jafg. Do not use.
     void _Vk_AllocateBindlessPool();
     NODISCARD FORCEINLINE auto const& Vk_GetBindlessTextureArrayDescriptorPool() const noexcept { return this->BindlessTextureArrayDescriptorPool; }

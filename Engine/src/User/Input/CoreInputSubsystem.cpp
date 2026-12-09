@@ -320,7 +320,7 @@ void Jafg::JCoreInputSubsystem::Initialize(LSubsystemCollection& Collection)
 
     if (LInputContext* Context{Registry.RegisterContext("EditorWorldViewer")})
     {
-        /* See #WEditorWorldViewer::Tick. Always works, even if the user input contexts are compromised. */
+        /* See #WWorldViewer::Tick (every world viewer). Always works, even if the user input contexts are compromised. */
         MapReadOnly(*Context, "ReleaseMouse", {LKeyChord{Key(ELogicalKey::F1), EModBits::Shift}});
         /* See #WEditorWorldViewer::OnKeyEventFocused. */
         MapReadOnly(*Context, "SelectTool", {Key(ELogicalKey::Q)});

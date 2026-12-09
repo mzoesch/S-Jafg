@@ -104,7 +104,9 @@ inline constexpr f32 HarfBuzzScale{ 1.0f / 64.0f };
 f32 Jafg::LTextScale::InStaticPointsImpl(LViewport const& Viewport, ETextScale TextScale) noexcept
 {
     EApplicationScale Scale{Viewport.GetMaxAllowApplicationScale()};
-    if (EApplicationScale UserMaxScale{*GetSingleton<JUserPreferences>().ApplicationScaleMode}; UserMaxScale != EApplicationScale::Auto)
+    /* A fixed scale is what the owner of the viewport wants, whatever the user prefers. */
+    if (EApplicationScale UserMaxScale{*GetSingleton<JUserPreferences>().ApplicationScaleMode};
+        UserMaxScale != EApplicationScale::Auto && !Viewport.GetFixedApplicationScale())
     {
         Scale = EApplicationScale{maths::min(std::to_underlying(Scale), std::to_underlying(UserMaxScale))};
     }

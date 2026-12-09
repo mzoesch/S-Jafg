@@ -198,17 +198,33 @@ struct LStaticMesh final
     inline void FreeConvex() noexcept { algo::orphan(&this->ConvexHull); }
 
     //#
-    //# The triangles of all primitives in mesh space. Editor builds build them whenever the mesh is loaded to the
-    //# host, other builds only for #EStaticMeshStateBits::Triangles. Kept when the host memory is freed. So that the
-    //# mesh can be traced precisely (e.g., when clicking in the editor) or collided with, without keeping all vertex
-    //# data.
+    //# The triangles of all primitives in mesh space, with their texture coordinates. Editor builds build them
+    //# whenever the mesh is loaded to the host, other builds only for #EStaticMeshStateBits::Triangles. Kept when the
+    //# host memory is freed. So that the mesh can be traced precisely (e.g., when clicking in the editor, or to find
+    //# where on a display the cursor is) or collided with, without keeping all vertex data.
     //#
     FORCEINLINE constexpr bool HasTraceGeometry() const noexcept { return !this->TraceIndices.empty(); }
     //# @see #HasTraceGeometry. Positions in mesh space.
     NODISCARD FORCEINLINE constexpr TArray<LVec3F> const& GetTracePositions() const noexcept { return this->TracePositions; }
+    //# @see #HasTraceGeometry. The texture coordinates of #GetTracePositions (one per position).
+    NODISCARD FORCEINLINE constexpr TArray<LVec2F> const& GetTraceTexCoords() const noexcept { return this->TraceTexCoords; }
     //# @see #HasTraceGeometry. A triangle list into #GetTracePositions. All indices are valid.
     NODISCARD FORCEINLINE constexpr TArray<u32> const& GetTraceIndices() const noexcept { return this->TraceIndices; }
-    inline void FreeTraceGeometry() noexcept { algo::orphan(&this->TracePositions); algo::orphan(&this->TraceIndices); }
+    inline void FreeTraceGeometry() noexcept
+    {
+        algo::orphan(&this->TracePositions);
+        algo::orphan(&this->TraceTexCoords);
+        algo::orphan(&this->TraceIndices);
+    }
+
+    //# Where a ray hits the trace geometry. @see #TraceTriangles
+    struct LTraceHit final
+    {
+        //# Along the ray, in multiples of its direction.
+        f32 Parameter;
+        //# The texture coordinates at the hit, interpolated over the triangle.
+        LVec2F TexCoord;
+    };
     //#
     //# The closest hit of the ray with the trace geometry. Both faces of the triangles are hit.
     //# @param Origin In mesh space.
@@ -217,6 +233,8 @@ struct LStaticMesh final
     //#         there is no trace geometry (@see #HasTraceGeometry).
     //#
     NODISCARD ENGINE_API std::optional<f32> TraceTriangles(LVec3F const& Origin, LVec3F const& Direction, f32 MaxParameter) const noexcept;
+    //# The same, but also where on the textures the hit is.
+    NODISCARD ENGINE_API std::optional<LTraceHit> TraceTrianglesWithTexCoord(LVec3F const& Origin, LVec3F const& Direction, f32 MaxParameter) const noexcept;
 
     //#
     //# The material name of every primitive (@see #HostPrimitive::MaterialName), counted over all meshes (as
@@ -283,6 +301,7 @@ private:
     TArray<LVec3F> ConvexHull;
     //# @see #HasTraceGeometry. Triangle lists.
     TArray<LVec3F> TracePositions;
+    TArray<LVec2F> TraceTexCoords;
     TArray<u32> TraceIndices;
     //# @see #GetPrimitiveMaterialNames
     TArray<LString> PrimitiveMaterialNames;

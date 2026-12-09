@@ -127,6 +127,15 @@ public:
     NODISCARD LAnimationPlayer* FindPlayer(LStringView Clip) noexcept;
     NODISCARD LAnimationPlayer const* FindPlayer(LStringView Clip) const noexcept;
 
+    //#
+    //# Called whenever a clip starts, stops, turns around or holds (whatever changes it: #Play, #Stop, #Reset, a
+    //# squeeze, the controls in the editor). Not when a clip simply reaches its end. E.g., a display that shows whether
+    //# a ramp is open draws itself again. The parameter is the name of the clip.
+    //#
+    mutable MULTI_EVENT_DECL_VERBOSE(AMeshSceneAnimationComponent, OnPlaybackChanged, LStringView Clip)
+    //# Call after changing the player of a clip directly (@see #FindPlayer). Tells #OnPlaybackChanged.
+    void NotifyPlaybackChanged(LStringView Clip) const { this->OnPlaybackChanged.Broadcast(Clip); }
+
     //# Scales the time of all clips. Zero freezes them.
     CLASS_FIELD(EditorEditable)
     f32 PlayRate{ 1.0f };

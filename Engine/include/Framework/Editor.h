@@ -346,6 +346,8 @@ protected:
     virtual bool OnPreDrawImpl(LRenderInfo const& Info) override;
     virtual void OnPostWorldDrawImpl(LRenderInfo const& Info, APersonaController& Ctrl, LWorldEye const& Eye) override;
     NODISCARD virtual std::optional<LFrustum> GetFrustumOverride() const noexcept override { return this->FrustumOverride; }
+    //# Clicks select while nothing plays. #OnKeyEventFocused decides when to capture the input.
+    NODISCARD virtual bool ShouldCaptureInputOnClick() const noexcept override { return false; }
 
     virtual LTransientPersona::Local GetTransientPersona() noexcept override;
     virtual void OnConnect() override;

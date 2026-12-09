@@ -34,7 +34,7 @@ public:
 
     //# @param Parent Null for the viewport of a surface. @see #GetParent
     explicit LViewport(LSurface& Owner, rhi::extent2 const& Extent, LViewport* Parent = nullptr) noexcept
-        : Surface{Owner}, Extent{Extent}, Parent{Parent} { this->Outer.SetUserData(this); }
+        : Surface{&Owner}, Extent{Extent}, Parent{Parent} { this->Outer.SetUserData(this); }
     PROHIBIT_REALLOC_OF_ANY_FORM(LViewport)
     ~LViewport() { this->TearDown(); }
 
@@ -49,9 +49,18 @@ public:
     void Draw(LRenderInfo const& Info);
     void TearDown();
 
-    FORCEINLINE constexpr LSurface& GetSurface() noexcept { return this->Surface; }
+    FORCEINLINE constexpr LSurface& GetSurface() noexcept { return *this->Surface; }
 
-    FORCEINLINE constexpr LSurface const& GetSurface() const noexcept { return this->Surface; }
+    FORCEINLINE constexpr LSurface const& GetSurface() const noexcept { return *this->Surface; }
+    //#
+    //# For nested viewports only: Takes the inputs of another surface from now on (and sets the mouse cursor of it).
+    //# E.g., a viewport in a texture that the cursor of another window points at (@see LViewportTexture).
+    //#
+    FORCEINLINE void SetInputSurface(LSurface& New) noexcept
+    {
+        check(this->Parent && "Only nested viewports take the inputs of another surface.")
+        this->Surface = &New;
+    }
     FORCEINLINE constexpr rhi::extent2 GetExtent() const noexcept { return this->Extent; }
 
     //#
@@ -79,10 +88,23 @@ public:
     //# The scale factor is based on the physical platform dpi in relation to the base dpi.
     FORCEINLINE constexpr EApplicationScale GetMaxAllowApplicationScale() const noexcept
     {
+        if (this->FixedApplicationScale) { return *this->FixedApplicationScale; }
         if (this->Extent.width < 640 || this->Extent.height < 475) { return EApplicationScale::Single; }
         if (this->Extent.width < 960 || this->Extent.height < 720) { return EApplicationScale::Double; }
         return EApplicationScale::Triple;
     }
+
+    //#
+    //# Fixes the scale of the widgets, whatever the extent allows and the user prefers. E.g., for a viewport that is
+    //# drawn into a texture (@see LViewportTexture), whose owner decides how large its widgets are. Empty: As the
+    //# extent allows and the user prefers (the default).
+    //#
+    FORCEINLINE constexpr void SetFixedApplicationScale(std::optional<EApplicationScale> Scale) noexcept
+    {
+        check(!Scale || *Scale != EApplicationScale::Auto)
+        this->FixedApplicationScale = Scale;
+    }
+    NODISCARD FORCEINLINE constexpr std::optional<EApplicationScale> GetFixedApplicationScale() const noexcept { return this->FixedApplicationScale; }
 
     FORCEINLINE constexpr f32  GetScaleFactor() const noexcept { return this->ScaleFactor; }
     FORCEINLINE constexpr void SetPlatformDpi(f32 Dpi) noexcept { this->PlatformDpi = Dpi; }
@@ -229,10 +251,13 @@ private:
     FORCEINLINE constexpr void RecalculateScaleFactor() noexcept { this->ScaleFactor = this->PlatformDpi / this->BaseDpi; }
     void HandleReply(LNodeReply&& Reply);
 
-    LSurface& Surface;
+    //# Never null. @see #SetInputSurface
+    LSurface* Surface;
     rhi::extent2 const& Extent;
     LViewport* Parent;
     std::optional<LVec2F> NestedCursorLocation;
+    //# @see #SetFixedApplicationScale
+    std::optional<EApplicationScale> FixedApplicationScale;
 
     //# The factor with which the entire orthographic projection is scaled.
     f32 ScaleFactor{ 1.0f };

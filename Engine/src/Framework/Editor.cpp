@@ -1701,24 +1701,7 @@ void Jafg::WEditorWorldViewer::Tick(f32 Dt)
         }
     }
 
-    /*
-     * Hardcoded escape sequence. To always be able to escape a potential compromised user input state.
-     * Listed in the preferences by the read-only [EditorWorldViewer] input context of #JCoreInputSubsystem. Keep in sync.
-     */
-    if (auto It{algo::find(Surface.GetRawInputs(), Surface.GetFrontend().GetPhysicalKey(ELogicalKey::F1).value(), &LRawInput::PhysicalKey)};
-        It != Surface.GetRawInputs().end())
-    {
-        if (It->Mods & EModBits::Shift)
-        {
-            if (this->GetConsumeHandle().IsValid())
-            {
-                LOG_TRACE(LogWidgetFramework, "[{}]: Escaping user input capture.", this->GetNameAsString())
-                this->UserInput._bCurrentlyConsuming = false;
-                this->GetConsumeHandle().Unbind();
-                this->GetViewport().GetSurface().SetInputMode(EInputModeBits::ShowMouseCursor);
-            }
-        }
-    }
+    /* Shift+F1 gives the mouse back in #WWorldViewer::Tick. */
 
     {
         AEditorCameraComponent* Comp{};
@@ -1881,23 +1864,7 @@ Jafg::LNodeReply Jafg::WEditorWorldViewer::OnKeyEventFocused(LNodeKeyEventInfo c
         {
             if (!this->GetConsumeHandle().IsValid())
             {
-                LOG_TRACE(LogWidgetFramework, "[{}]: Entering user input capture.", this->GetNameAsString())
-                check(!this->UserInput._bCurrentlyConsuming)
-                this->UserInput._bCurrentlyConsuming = true;
-                this->GetViewport().GetSurface().SetInputMode(this->UserInput.GetPreferredInputMode());
-
-                if (!this->GetConsumeHandle().IsValid())
-                {
-                    this->BindConsumeHandle();
-                }
-
-                /* We want to also let the user input delegates run in this current tick. Where we activated it. */
-                this->GetViewport().OnLateTick.Emplace([this]
-                {
-                    this->DispatchInputDelegates();
-                    return true;
-                });
-
+                this->EnterInputCapture();
                 return LNodeReply::Handled(false);
             }
         }

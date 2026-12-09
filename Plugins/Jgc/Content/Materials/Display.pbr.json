@@ -1,0 +1,8 @@
+{
+    "description": "The screen of a display (Jgc::ADisplayComponent): Black glass whose emission is the texture of its widgets. The component sets the texture, its luminance and the mapping of the texture coordinates at runtime.",
+    "base_color": [0.0, 0.0, 0.0],
+    "specular_roughness": 0.15,
+    "specular_ior": 1.52,
+    "emission_color": [1.0, 1.0, 1.0],
+    "emission_luminance": 1.0
+}

@@ -4,6 +4,24 @@
 #include "Framework/Actor.h"
 #include "Framework/MeshSceneAnimationComponent.h"
 
+bool Jgc::AnimationToggle::IsOn(Jafg::AMeshSceneAnimationComponent const& Animation, LStringView const Clip) noexcept
+{
+    Jafg::LAnimationPlayer const* const Player{Animation.FindPlayer(Clip)};
+    return Player && Player->GetCurrentClip() && Player->GetCurrentRate() > 0.0f;
+}
+
+bool Jgc::AnimationToggle::Toggle(Jafg::AMeshSceneAnimationComponent& Animation, LStringView const Clip, f32 const Rate)
+{
+    bool const bTurnOn{!IsOn(Animation, Clip)};
+    /* Without a restart, the clip turns around where it is. */
+    return Animation.Play(Clip, {
+        .BlendTime = 0.0f,
+        .Rate = bTurnOn ? maths::abs(Rate) : -maths::abs(Rate),
+        .bLoop = false,
+        .bRestart = false,
+        });
+}
+
 bool Jgc::AAnimationToggleComponent::CanInteract(Jafg::AAvatarComponent const& Instigator) const
 {
     auto const* Animation{this->GetAnimation()};
@@ -18,15 +36,8 @@ bool Jgc::AAnimationToggleComponent::Interact(Jafg::AAvatarComponent& Instigator
         return false;
     }
 
-    bool const bTurnOn{!this->IsOn()};
-    LOG_VERBOSE(LogJgc, "[{}]: Playing [{}] {}.", this->GetNameAsString(), this->Clip, bTurnOn ? "forward" : "backward")
-    /* Without a restart, the clip turns around where it is. */
-    return Animation->Play(this->Clip, {
-        .BlendTime = 0.0f,
-        .Rate = bTurnOn ? maths::abs(this->Rate) : -maths::abs(this->Rate),
-        .bLoop = false,
-        .bRestart = false,
-        });
+    LOG_VERBOSE(LogJgc, "[{}]: Toggling [{}].", this->GetNameAsString(), this->Clip)
+    return AnimationToggle::Toggle(*Animation, this->Clip, this->Rate);
 }
 
 LString Jgc::AAnimationToggleComponent::GetInteractionText() const
@@ -37,12 +48,7 @@ LString Jgc::AAnimationToggleComponent::GetInteractionText() const
 bool Jgc::AAnimationToggleComponent::IsOn() const noexcept
 {
     auto const* Animation{this->GetAnimation()};
-    if (!Animation)
-    {
-        return false;
-    }
-    Jafg::LAnimationPlayer const* const Player{Animation->FindPlayer(this->Clip)};
-    return Player && Player->GetCurrentClip() && Player->GetCurrentRate() > 0.0f;
+    return Animation && AnimationToggle::IsOn(*Animation, this->Clip);
 }
 
 Jafg::AMeshSceneAnimationComponent* Jgc::AAnimationToggleComponent::GetAnimation() const noexcept

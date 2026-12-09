@@ -17,9 +17,10 @@
 #include "Framework/EyeComponent.h"
 #include "Framework/GimbalComponent.h"
 #include "Jgc/Framework/Vehicle.h"
-#include "Jgc/Framework/AnimationToggleComponent.h"
+#include "Jgc/Framework/DisplayComponent.h"
 #include "Jgc/Framework/VehicleInputComponent.h"
 #include "Jgc/Owss/OwssSupremePolicies.h"
+#include "Jgc/User/Frontend/AnimationToggleDisplay.h"
 #include "Rhi/TextureCube.h"
 
 void Jgc::JOwssGenerationSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
@@ -118,27 +119,49 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
         auto* const PilotSeat{Projection.FindByName("PilotSeat")};
         auto* const RampInputPad{Projection.FindByName("RampInputPad")};
         check(PilotSeat && RampInputPad)
+        /* The screen of the pad: Its child "Display". */
+        Jafg::AStaticMeshComponent* RampDisplay{};
+        for (Jafg::LMeshSceneProjection::LNode const& Node: Projection.Nodes)
+        {
+            if (Node.Component->GetParent() == RampInputPad && Node.Name.starts_with("Display"))
+            {
+                RampDisplay = Jafg::DynamicCast<Jafg::AStaticMeshComponent>(Node.Component);
+                break;
+            }
+        }
+        check(RampDisplay)
 
         /* The ramps (clip "OpenRamp"). Their colliders move with them. */
-        Actor.EmplaceComponent<Jafg::AMeshSceneAnimationComponent>([&Projection](Jafg::AMeshSceneAnimationComponent& Comp)
+        auto& Animation{Actor.EmplaceComponent<Jafg::AMeshSceneAnimationComponent>([&Projection](Jafg::AMeshSceneAnimationComponent& Comp)
         {
 #if JAFG_WITH_EDITOR
             Comp.EditorName = "Animation";
 #endif /* JAFG_WITH_EDITOR */
             Comp.SetTargets(Projection);
             Comp.AddAnimations(JgcInfo, "Vehicles/SVS26/SVS26.glb");
-        });
-        /* The pad outside next to the ramp opens and closes it. */
-        Actor.EmplaceComponent<AAnimationToggleComponent>([RampInputPad](AAnimationToggleComponent& Comp)
+        })};
+        /*
+         * The pad outside next to the ramp opens and closes it, with the button on its screen (7 x 16 cm, 2.5 pixels per
+         * millimeter: about as sharp as it is seen from an arm's length away). Drawn when the ramp changes and while
+         * someone points at it.
+         */
+        Actor.EmplaceComponent<ADisplayComponent>([RampDisplay, &Animation](ADisplayComponent& Comp)
         {
 #if JAFG_WITH_EDITOR
-            Comp.EditorName = "RampControl";
+            Comp.EditorName = "RampDisplay";
 #endif /* JAFG_WITH_EDITOR */
-            Comp.SetInteractionPart(RampInputPad);
-            Comp.Clip = "OpenRamp";
-            Comp.OnText = "Open ramp";
-            Comp.OffText = "Close ramp";
             Comp.MaxInteractionDistance = 6.0f;
+            Comp.SetScreen(*RampDisplay, rhi::extent2{175, 400});
+            if (Comp.HasViewport())
+            {
+                WAnimationToggleDisplay::Open(Comp, {
+                    .Animation = &Animation,
+                    .Clip = "OpenRamp",
+                    .Title = "Ramp",
+                    .OnText = "Open ramp",
+                    .OffText = "Close ramp",
+                    });
+            }
         });
 
         /*

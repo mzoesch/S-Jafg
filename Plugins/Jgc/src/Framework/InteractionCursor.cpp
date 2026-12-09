@@ -33,23 +33,38 @@ void Jgc::LInteractionCursor::Update(LInteractionCursorUser const& User) noexcep
 
     std::optional<LInteractionTarget> const Target{this->Trace(User)};
     this->SetHovers(Target.has_value(), Lackey);
+    if (Target && Lackey)
+    {
+        Target->Interactable->OnCursorOver({
+            .Lackey = *Lackey,
+            .Component = *Target->Component,
+            .Location = Target->Location,
+            .RayOrigin = Target->RayOrigin,
+            .RayDirection = Target->RayDirection,
+            });
+    }
 
 #if JAFG_WITH_EDITOR
     if (Target && User.Controller && User.Controller->GetView())
     {
         if (auto* Drawer{User.Controller->GetComponent<Jafg::ADebugDrawerComponent>()})
         {
-            Jafg::AActor const& Actor{Target->Interactable->GetOwningActor()};
-            LWorldAabb3 const Aabb{Actor.GetTransformedActorAabb()};
-            Drawer->AddAabb({.Tint = Colors::Yellow, .Value = Aabb});
+            if (Target->Interactable->ShouldOutlineUnderCursor())
+            {
+                Jafg::AActor const& Actor{Target->Interactable->GetOwningActor()};
+                Drawer->AddAabb({.Tint = Colors::Yellow, .Value = Actor.GetTransformedActorAabb()});
+            }
 
-            LWorldReal const Distance{maths::magnitude(Target->Location - User.Controller->GetView()->translation)};
-            Drawer->AddText({
-                .Tint = Colors::Yellow,
-                .Height = maths::max(0.1f, static_cast<f32>(Distance) * 0.03f),
-                .Location = Target->Location,
-                .Text = Target->Interactable->GetInteractionText(),
-                });
+            if (LString Text{Target->Interactable->GetInteractionText()}; !Text.empty())
+            {
+                LWorldReal const Distance{maths::magnitude(Target->Location - User.Controller->GetView()->translation)};
+                Drawer->AddText({
+                    .Tint = Colors::Yellow,
+                    .Height = maths::max(0.1f, static_cast<f32>(Distance) * 0.03f),
+                    .Location = Target->Location,
+                    .Text = std::move(Text),
+                    });
+            }
         }
     }
 #endif /* JAFG_WITH_EDITOR */
@@ -146,7 +161,13 @@ std::optional<Jgc::LInteractionTarget> Jgc::LInteractionCursor::Trace(LInteracti
         return {};
     }
 
-    return LInteractionTarget{.Interactable = Interactable, .Location = Hit.GlobalWorldLocation};
+    return LInteractionTarget{
+        .Interactable = Interactable,
+        .Component = &Hit.Component,
+        .Location = Hit.GlobalWorldLocation,
+        .RayOrigin = Begin,
+        .RayDirection = maths::normalize(End - Begin),
+        };
 }
 
 void Jgc::LInteractionCursor::SetActive(bool bEnabled, Jafg::LLocalLackey* Lackey) noexcept

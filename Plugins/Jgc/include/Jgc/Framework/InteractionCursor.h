@@ -8,6 +8,7 @@ namespace Jafg
 {
 
 class AActor;
+class AActorComponent;
 class AAvatarComponent;
 class APersonaController;
 class LLocalLackey;
@@ -22,8 +23,13 @@ class AInteractableComponent;
 struct LInteractionTarget final
 {
     AInteractableComponent* Interactable;
+    //# What the cursor hit, e.g., a collider below the part of the interactable.
+    Jafg::AActorComponent* Component;
     //# Where the cursor points at the interactable. In world space.
     LWorldVec3 Location;
+    //# The ray of the cursor, in world space. The direction is normalized.
+    LWorldVec3 RayOrigin;
+    LWorldVec3 RayDirection;
 };
 
 //# Who uses an #LInteractionCursor, and how.
@@ -52,7 +58,10 @@ public:
 
     //# Call in every frame in which the cursor is held.
     void OnHeld() noexcept { this->bFrameHeld = true; }
-    //# Shows or hides the cursor as it was held since the last call, and gives feedback for the interactable under it.
+    //#
+    //# Shows or hides the cursor as it was held since the last call, and gives feedback for the interactable under it
+    //# (@see AInteractableComponent::OnCursorOver).
+    //#
     void Update(LInteractionCursorUser const& User) noexcept;
     //#
     //# Hides the cursor and gives the mouse back (e.g., when the possession ends).

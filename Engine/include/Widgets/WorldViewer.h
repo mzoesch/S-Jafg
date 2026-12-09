@@ -57,6 +57,8 @@ public:
     virtual void Draw(LNodeRenderInfo const& Info) const override;
 
     virtual void OnFocusLost() override;
+    //# A click into the world hands the mouse and the keyboard to the controller (@see #ShouldCaptureInputOnClick).
+    virtual LNodeReply OnKeyEventFocused(LNodeKeyEventInfo const& Info, LKeyEvent const& Event) override;
 
     NODISCARD FORCEINLINE constexpr LRenderTarget const& GetWorldRenderTarget() const noexcept { return this->RenderTarget; }
     NODISCARD FORCEINLINE constexpr LViewport& GetWorldRenderTargetViewport() noexcept { return this->RenderTargetViewport; }
@@ -132,6 +134,20 @@ protected:
     LRaiiViewportHandle& GetConsumeHandle() noexcept { return this->ConsumeHandle; }
     void BindConsumeHandle();
     void DispatchInputDelegates();
+
+    //#
+    //# Whether a click into the world (left or right mouse button) enters the user input capture. True for a plain
+    //# viewer (e.g., a game, or play in a window of its own). The editor decides this itself (e.g., left clicks select
+    //# while nothing plays).
+    //#
+    NODISCARD virtual bool ShouldCaptureInputOnClick() const noexcept { return true; }
+    //#
+    //# Hands the mouse and the keyboard to the user input contexts of our controller, from this frame on. Noop if they
+    //# already have them. Left with Shift+F1 or when we lose the focus (@see #EscapeInputCapture).
+    //#
+    void EnterInputCapture();
+    //# Gives the mouse back. Noop if the user input contexts do not have it.
+    void EscapeInputCapture();
 
     NODISCARD constexpr auto GetLastUnstableExtent() const noexcept { return this->LastUnstableExtent; }
 

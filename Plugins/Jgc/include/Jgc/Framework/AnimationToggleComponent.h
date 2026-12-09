@@ -16,6 +16,21 @@ namespace Jgc
 {
 
 //#
+//# Toggling a clip of a #Jafg::AMeshSceneAnimationComponent, for anything that does it (e.g., #AAnimationToggleComponent
+//# or the screen of a display, @see #WAnimationToggleDisplay). The clip plays forward, or backward if it was played
+//# forward last. Either way it turns around where it is.
+//#
+namespace AnimationToggle
+{
+
+//# Whether the clip was played forward last (e.g., the ramp is open or opening).
+NODISCARD JGC_API bool IsOn(Jafg::AMeshSceneAnimationComponent const& Animation, LStringView Clip) noexcept;
+//# Plays the clip the other way. @param Rate In both directions. @return Whether the clip exists.
+JGC_API bool Toggle(Jafg::AMeshSceneAnimationComponent& Animation, LStringView Clip, f32 Rate);
+
+} /* ~Namespace AnimationToggle */
+
+//#
 //# Toggles a clip of the #Jafg::AMeshSceneAnimationComponent of the owning actor when interacted with. E.g., a button
 //# that opens and closes a ramp: The clip plays forward, or backward if it was played forward last. Either way it
 //# turns around where it is, so pressing again while the ramp moves sends it back.

@@ -72,6 +72,7 @@ void Jafg::AMeshSceneAnimationComponent::ParentTick(f32 Dt)
         {
             /* Free again. */
             Track.Player.SetCurrentRate(*std::exchange(Track.StoppedRate, std::nullopt));
+            this->NotifyPlaybackChanged(Track.Clip->Name);
         }
     }
 
@@ -105,6 +106,7 @@ void Jafg::AMeshSceneAnimationComponent::OnSqueezing(LCharacterSqueeze const& Sq
                 LOG_VERBOSE(LogAnimation, "[{}]: Blocked. Holding [{}].", this->GetNameAsString(), Track.Clip->Name)
                 Track.StoppedRate = Player.GetCurrentRate();
                 Player.SetCurrentRate(0.0f);
+                this->NotifyPlaybackChanged(Track.Clip->Name);
             }
             /* Held until nothing squeezes for a while. */
             Track.BlockedCooldownRemaining = this->BlockedCooldown;
@@ -118,6 +120,7 @@ void Jafg::AMeshSceneAnimationComponent::OnSqueezing(LCharacterSqueeze const& Sq
                 LOG_VERBOSE(LogAnimation, "[{}]: Blocked. Reversing [{}].", this->GetNameAsString(), Track.Clip->Name)
                 Player.SetCurrentRate(-Player.GetCurrentRate());
                 Track.BlockedCooldownRemaining = this->BlockedCooldown;
+                this->NotifyPlaybackChanged(Track.Clip->Name);
             }
             break;
         }
@@ -280,7 +283,8 @@ void Jafg::AMeshSceneAnimationComponent::Play(LAnimationClipRef Clip, LAnimation
     /* A new request: Whatever blocked the previous one is forgotten. */
     Track.StoppedRate.reset();
     Track.BlockedCooldownRemaining = 0.0f;
-    Track.Player.Play(std::move(Clip), Params);
+    Track.Player.Play(Clip, Params);
+    this->NotifyPlaybackChanged(Clip->Name);
 }
 
 void Jafg::AMeshSceneAnimationComponent::Stop(f32 BlendTime /* = 0.0f */)
@@ -290,15 +294,26 @@ void Jafg::AMeshSceneAnimationComponent::Stop(f32 BlendTime /* = 0.0f */)
         Track.StoppedRate.reset();
         Track.BlockedCooldownRemaining = 0.0f;
         Track.Player.Stop(BlendTime);
+        this->NotifyPlaybackChanged(Track.Clip->Name);
     }
 }
 
 void Jafg::AMeshSceneAnimationComponent::Reset()
 {
+    /* Their names, as the clips may go with the tracks. */
+    TArray<LString> Stopped;
+    for (LTrack const& Track: this->Tracks)
+    {
+        Stopped.push_back(Track.Clip->Name);
+    }
     this->Tracks.clear();
     for (LTarget const& Target: this->Targets)
     {
         ::Jafg::MoveTarget(*Target.Component, Target.AnimatedPaths, Target.Rest.t, Target.Rest.r, Target.Rest.s);
+    }
+    for (LString const& Clip: Stopped)
+    {
+        this->NotifyPlaybackChanged(Clip);
     }
 }
 
@@ -476,6 +491,10 @@ struct LMeshSceneAnimationControlsState final
         if (LAnimationPlayer* const Player{this->GetPlayer()})
         {
             Player->SetCurrentRate(0.0f);
+            if (LAnimationClipRef const Clip{this->GetClip()})
+            {
+                this->Comp->NotifyPlaybackChanged(Clip->Name);
+            }
         }
     }
 
@@ -495,6 +514,7 @@ struct LMeshSceneAnimationControlsState final
         LAnimationPlayer& Player{*this->GetPlayer()};
         Player.SetCurrentRate(0.0f);
         Player.SetCurrentTime(Time);
+        this->Comp->NotifyPlaybackChanged(Clip->Name);
     }
 
     void SetLoop(bool bLoop)

@@ -9,13 +9,29 @@ namespace Jafg
 {
 
 class AActor;
+class AActorComponent;
 class AAvatarComponent;
 class ASceneComponent;
+class LLocalLackey;
 
 } /* ~Namespace Jafg */
 
 namespace Jgc
 {
+
+//# Where the cursor of a local lackey points at an interactable. @see AInteractableComponent::OnCursorOver
+struct LInteractionCursorHit final
+{
+    //# Whose cursor it is.
+    Jafg::LLocalLackey const& Lackey;
+    //# What the cursor hit, e.g., a collider below the part of the interactable.
+    Jafg::AActorComponent& Component;
+    //# Where. In world space.
+    LWorldVec3 Location;
+    //# The ray of the cursor, in world space. The direction is normalized.
+    LWorldVec3 RayOrigin;
+    LWorldVec3 RayDirection;
+};
 
 //#
 //# Something that an avatar can interact with, e.g., by pointing at the owning actor with the cursor and clicking it.
@@ -43,8 +59,18 @@ public:
     //# @return Whether the interaction happened.
     //#
     virtual bool Interact(Jafg::AAvatarComponent& Instigator) PURE_VIRTUAL(return false)
-    //# Short description of the interaction for the user (e.g., "Enter").
+    //# Short description of the interaction for the user (e.g., "Enter"). Empty: None is shown.
     NODISCARD virtual LString GetInteractionText() const;
+    //#
+    //# Whether editor builds outline the owning actor while the cursor points at this. False for interactables that
+    //# show it themselves, e.g., a display whose widgets react to the cursor.
+    //#
+    NODISCARD virtual bool ShouldOutlineUnderCursor() const { return true; }
+    //#
+    //# Called in every frame in which the cursor of a local lackey points at this interactable and it allows the
+    //# interaction (@see #CanInteract). E.g., a display tells its widgets where the cursor is.
+    //#
+    virtual void OnCursorOver(LInteractionCursorHit const& Hit) {}
 
     //#
     //# The part of the owning actor that this interactable belongs to (e.g., the seat of a vehicle). Must be a

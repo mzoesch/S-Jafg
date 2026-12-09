@@ -427,6 +427,26 @@ void Jafg::JTextureSubsystem::_Vk_RemoveTransientImageFromGlobalBindlessArray(rh
     this->FreeBindlessTextureArraySlots.free(Index);
 }
 
+void Jafg::JTextureSubsystem::_Vk_UpdateTransientImageInGlobalBindlessArray(rhi::resource_index_t const Index, vk::ImageView const& ImageView) noexcept
+{
+    check(Index != rhi::invalid_resource_index && Index < BindlessTextureArrayCapacity)
+    check(!!ImageView)
+
+    vk::DescriptorImageInfo ImageInfo{
+        .imageView = ImageView,
+        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+        };
+    std::array Writes{vk::WriteDescriptorSet{
+        .dstSet = *this->BindlessTextureArrayDescriptorSet,
+        .dstBinding = UBO::Bindless::ArrayBinding,
+        .dstArrayElement = static_cast<u32>(Index),
+        .descriptorCount = 1,
+        .descriptorType = vk::DescriptorType::eSampledImage,
+        .pImageInfo = &ImageInfo,
+        }};
+    this->GetFrontend().Vk_GetDevice().updateDescriptorSets(Writes, {});
+}
+
 void Jafg::JTextureSubsystem::_Vk_AllocateBindlessPool()
 {
     auto& Frontend{this->GetFrontend()};

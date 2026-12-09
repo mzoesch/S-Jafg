@@ -451,6 +451,7 @@ void Jafg::LStaticMesh::BuildTraceGeometry()
     check(this->IsOnHost())
 
     this->TracePositions.clear();
+    this->TraceTexCoords.clear();
     this->TraceIndices.clear();
 
     {
@@ -465,6 +466,7 @@ void Jafg::LStaticMesh::BuildTraceGeometry()
             }
         }
         this->TracePositions.reserve(NumPositions);
+        this->TraceTexCoords.reserve(NumPositions);
         this->TraceIndices.reserve(NumIndices);
     }
 
@@ -476,6 +478,7 @@ void Jafg::LStaticMesh::BuildTraceGeometry()
             for (auto const& Vertex: Primitive.Vertices)
             {
                 this->TracePositions.push_back(Vertex.Position);
+                this->TraceTexCoords.push_back(Vertex.TexCoord);
             }
             for (auto Idx{0uz}; Idx + 2 < Primitive.Indices.size(); Idx += 3)
             {
@@ -497,10 +500,19 @@ void Jafg::LStaticMesh::BuildTraceGeometry()
 
 std::optional<f32> Jafg::LStaticMesh::TraceTriangles(LVec3F const& Origin, LVec3F const& Direction, f32 MaxParameter) const noexcept
 {
+    if (auto const Hit{this->TraceTrianglesWithTexCoord(Origin, Direction, MaxParameter)})
+    {
+        return Hit->Parameter;
+    }
+    return {};
+}
+
+std::optional<Jafg::LStaticMesh::LTraceHit> Jafg::LStaticMesh::TraceTrianglesWithTexCoord(LVec3F const& Origin, LVec3F const& Direction, f32 MaxParameter) const noexcept
+{
     STAT_FUNCTION()
 
     /* Moeller-Trumbore. Brute force; fine for single traces like clicks. */
-    std::optional<f32> Closest;
+    std::optional<LTraceHit> Closest;
     f32 Best{MaxParameter};
     for (auto Idx{0uz}; Idx + 2 < this->TraceIndices.size(); Idx += 3)
     {
@@ -535,7 +547,15 @@ std::optional<f32> Jafg::LStaticMesh::TraceTriangles(LVec3F const& Origin, LVec3
         if (f32 const T{maths::dot(E2, Q) * InvDet}; T >= 0.0f && T <= Best)
         {
             Best = T;
-            Closest = T;
+            /* U and V weigh the second and the third corner. */
+            LVec2F TexCoord{0.0f};
+            if (this->TraceTexCoords.size() == this->TracePositions.size())
+            {
+                TexCoord = this->TraceTexCoords[this->TraceIndices[Idx + 0]] * (1.0f - U - V)
+                    + this->TraceTexCoords[this->TraceIndices[Idx + 1]] * U
+                    + this->TraceTexCoords[this->TraceIndices[Idx + 2]] * V;
+            }
+            Closest = LTraceHit{.Parameter = T, .TexCoord = TexCoord};
         }
     }
 

@@ -9,6 +9,7 @@
 #include "Framework/StaticMeshComponent.h"
 #include "Framework/MaterialSubsystem.h"
 #include "Framework/LightSubsystem.h"
+#include "Framework/ViewportTexture.h"
 #include "Nodes/ScrollRegion.h"
 #include "Core/TaskUtility.h"
 
@@ -232,6 +233,16 @@ void Jafg::WWorldViewer::Tick(f32 Dt)
         check(this->ConsumeHandle.IsValid())
     }
 
+    /*
+     * Hardcoded escape sequence. To always be able to escape a potential compromised user input state.
+     * Listed in the preferences by the read-only [EditorWorldViewer] input context of #JCoreInputSubsystem. Keep in sync.
+     */
+    if (auto It{algo::find(Surface.GetRawInputs(), Surface.GetFrontend().GetPhysicalKey(ELogicalKey::F1).value(), &LRawInput::PhysicalKey)};
+        It != Surface.GetRawInputs().end() && (It->Mods & EModBits::Shift))
+    {
+        this->EscapeInputCapture();
+    }
+
     this->ConfineMouseCursorToWorld();
 
     this->LastDt = Dt;
@@ -278,19 +289,63 @@ void Jafg::WWorldViewer::OnFocusLost()
 {
     Super::OnFocusLost();
 
-    if (this->ConsumeHandle.IsValid())
-    {
-        LOG_TRACE(LogWidgetFramework, "[{}]: Escaping user input capture due to focus loss.", this->GetNameAsString())
-        check(this->UserInput._bCurrentlyConsuming)
-        this->UserInput._bCurrentlyConsuming = false;
-        this->ConsumeHandle.Unbind();
-        check(!this->ConsumeHandle.IsValid())
-        if (this->GetViewport().GetSurface()._GetNativeHandleDangerous())
-        {
-            this->GetViewport().GetSurface().SetInputMode(EInputModeBits::ShowMouseCursor);
-        }
-    }
+    this->EscapeInputCapture();
     check(!this->ConsumeHandle.IsValid())
+}
+
+Jafg::LNodeReply Jafg::WWorldViewer::OnKeyEventFocused(LNodeKeyEventInfo const& Info, LKeyEvent const& Event)
+{
+    if (this->ShouldCaptureInputOnClick() && Info.CursorLocation
+        && Event.Is<ERawInputStateBits::Press>(ELogicalKey::LeftMouseButton, ELogicalKey::RightMouseButton)
+        && this->IsOwnedPersonaControllerValid() && !this->ConsumeHandle.IsValid())
+    {
+        this->EnterInputCapture();
+        return LNodeReply::Handled(false);
+    }
+
+    return Super::OnKeyEventFocused(Info, Event);
+}
+
+void Jafg::WWorldViewer::EnterInputCapture()
+{
+    if (this->ConsumeHandle.IsValid() || !this->IsOwnedPersonaControllerValid())
+    {
+        return;
+    }
+
+    LOG_TRACE(LogWidgetFramework, "[{}]: Entering user input capture.", this->GetNameAsString())
+    check(!this->UserInput._bCurrentlyConsuming)
+    this->UserInput._bCurrentlyConsuming = true;
+    this->GetViewport().GetSurface().SetInputMode(this->UserInput.GetPreferredInputMode());
+    this->BindConsumeHandle();
+
+    /* The user input delegates also run in this frame, in which the capture began. */
+    this->GetViewport().OnLateTick.Emplace([this]
+    {
+        if (this->ConsumeHandle.IsValid())
+        {
+            this->DispatchInputDelegates();
+        }
+        return true;
+    });
+}
+
+void Jafg::WWorldViewer::EscapeInputCapture()
+{
+    if (!this->ConsumeHandle.IsValid())
+    {
+        return;
+    }
+
+    LOG_TRACE(LogWidgetFramework, "[{}]: Escaping user input capture.", this->GetNameAsString())
+    check(this->UserInput._bCurrentlyConsuming)
+    this->UserInput._bCurrentlyConsuming = false;
+    this->ConsumeHandle.Unbind();
+    check(!this->ConsumeHandle.IsValid())
+    if (this->GetViewport().GetSurface()._GetNativeHandleDangerous())
+    {
+        this->GetViewport().GetSurface().SetInputMode(EInputModeBits::ShowMouseCursor);
+    }
 }
 
 LRect2F Jafg::WWorldViewer::GetWorldTargetRectFromMostOuter() const noexcept
@@ -454,6 +509,28 @@ void Jafg::WWorldViewer::DispatchWorldViewportInputs()
     }
     this->RenderTargetViewport.SetCursorLocation(Cursor);
     this->RenderTargetViewport.DispatchInputs(this->LastDt);
+
+    /*
+     * Then the viewports that are shown in the world (e.g., a display) where the cursor of our controller points. They
+     * are behind the widgets of the world viewport, and before the user input contexts (e.g., an interaction).
+     */
+    if (auto* const Textures{this->GetMutableFrontend().GetSubsystem<JViewportTextureSubsystem>()}; Textures && Textures->GetTextureCount() > 0)
+    {
+        Textures->DispatchInputs(*this, this->LastDt, [this]
+        {
+            std::optional<LVec2F> const Location{this->GetViewport().GetCursorLocation()};
+            if (!Location || !this->IsTopmostAt(*Location))
+            {
+                return false;
+            }
+            /* Not where a widget of the world viewport is (e.g., a panel over the display). */
+            std::optional<LVec2F> const InWorld{this->SurfaceToWorldTargetLocation(*Location)};
+            return InWorld && !algo::any_of(this->RenderTargetViewport.GetTopLevelWidgets(), [&InWorld](WUserWidget const* Widget)
+            {
+                return !!::FindHitTestableNodeAt(*Widget, *InWorld);
+            });
+        });
+    }
 }
 
 bool Jafg::WWorldViewer::IsTopmostAt(LVec2F Location) const noexcept
