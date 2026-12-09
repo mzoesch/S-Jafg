@@ -187,6 +187,26 @@ void Jafg::LPhysicsBody::SetRestitution(f32 Restitution)
     this->GetBody().SetRestitution(Restitution);
 }
 
+f32 Jafg::LPhysicsBody::GetLinearDamping() const
+{
+    return this->GetMotionProperties().GetLinearDamping();
+}
+
+void Jafg::LPhysicsBody::SetLinearDamping(f32 Damping)
+{
+    this->GetMotionProperties().SetLinearDamping(Damping);
+}
+
+f32 Jafg::LPhysicsBody::GetAngularDamping() const
+{
+    return this->GetMotionProperties().GetAngularDamping();
+}
+
+void Jafg::LPhysicsBody::SetAngularDamping(f32 Damping)
+{
+    this->GetMotionProperties().SetAngularDamping(Damping);
+}
+
 LVec3F Jafg::LPhysicsBody::GetLinearVelocity() const
 {
     JPH::Vec3 Result{this->GetBody().GetLinearVelocity()};

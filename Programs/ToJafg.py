@@ -10,14 +10,20 @@
 #   python3 ToJafg.py <directory> [--dry-run] [--half-turn] [--force]
 #
 # The names of the maps can be about anything that the usual sources give them (Poly Haven, ambientCG, FreePBR,
-# Megascans, ...): A name is split into words (cotton_jersey_nor_gl_2k.png is cotton, jersey, nor, gl;
+# Megascans, Poliigon, ...): A name is split into words (cotton_jersey_nor_gl_2k.png is cotton, jersey, nor, gl;
 # Metal053C_2K-PNG_NormalGL.png is metal, 053, c, png, normal, gl), the words of the asset name that all maps in the
 # directory start with are dropped, and the last words that name a map say which one it is (diff / Color / BaseColor
-# is the albedo, nor_gl / NormalGL the normal map, spec_ior the IOR level, ...; see MAPS for all of them). Maps that have
-# their name in Jafg already (Albedo_2k.png, SpecIor_2k.png, ...) keep it.
+# is the albedo, nor_gl / NormalGL the normal map, spec_ior the IOR level, ORM the arm map, ...; see MAPS for all of
+# them). Maps that have their name in Jafg already (Albedo_2k.png, SpecIor_2k.png, ...) keep it.
 #
-# The size (_2k, ...) is taken from the name (_2k, _2K-PNG, ...), or else from the larger side of the png, rounded to
-# 1k (2048x2050 is 2k). The material subsystem finds 1k, 2k, 4k and 8k.
+# The maps can also be in a folder for each size in the directory, named like the size (1K/, 2K/, 4K/, ..., as
+# Poliigon gives them). They are moved out of it into the directory, as the material subsystem finds them only next to
+# the pbr.json. What is left in a folder (the .mtlx of Poliigon, a displacement map that is no png, ...) stays there,
+# and a folder that is empty in the end is removed.
+#
+# The size (_2k, ...) is taken from the folder of the size that the map is in, or else from the name (_2k, _2K-PNG,
+# ...), or else from the larger side of the png, rounded to 1k (2048x2050 is 2k). The material subsystem finds 1k, 2k,
+# 4k and 8k.
 #
 # Maps that Jafg does not use (gloss, opacity, bump, ...), files that are no map (Preview.png, the base color Foo.png of a
 # Foo.pbr.json, ...) and images that are no png (jpg, exr, ...) are left as they are. Of OpenGl and DirectX normal maps,
@@ -110,6 +116,9 @@ IMAGES = (".jpg", ".jpeg", ".exr", ".tif", ".tiff", ".tga", ".webp", ".bmp", ".h
 #: E.g., "_2k" or "2K-PNG". Not after a digit, so that the 3k of 053k is no size.
 SIZE = re.compile(r"(?<![0-9])(\d+)k(?![a-z0-9])", re.IGNORECASE)
 
+#: A folder with the maps of one size, e.g., "2K" (Poliigon).
+SIZE_FOLDER = re.compile(r"^(\d+)k$", re.IGNORECASE)
+
 #: A name in Jafg, with or without a size: "Albedo_2k" or "Albedo".
 JAFG_NAME = re.compile(r"^(?P<name>[a-z0-9]+?)(?:_(?P<size>\d+)k)?$", re.IGNORECASE)
 
@@ -121,9 +130,10 @@ COMBINES = ((CombineArm, "Arm"), (CombineAnisotropy, "Anisotropy"), (CombineSpec
 
 
 class Entry:
-    """A png in the directory and what becomes of it."""
+    """A png in the directory (or in a folder of a size in it) and what becomes of it."""
 
     def __init__(self, file: str):
+        #: Its path relative to the directory: "Foo_Normal.png" or "2K/Foo_Normal.png".
         self.file = file
         #: Its name in Jafg (Albedo, ...), None if it is left as it is.
         self.name: str | None = None
@@ -174,18 +184,34 @@ def size_of(path: str) -> tuple[str, str]:
     return str(k), f"{w}x{h}"
 
 
-def scan(directory: str) -> tuple[list[Entry], list[str]]:
-    """The pngs of the directory (with what becomes of them) and the other images, which are left as they are."""
-    files = sorted(file for file in os.listdir(directory) if os.path.isfile(os.path.join(directory, file)))
-    templates = {file[:-len(".pbr.json")].lower() for file in files if file.lower().endswith(".pbr.json")}
+def size_folders(directory: str) -> dict[str, str]:
+    """The folders in the directory that hold the maps of one size (1K, 2K, ... of Poliigon) to their size."""
+    return {folder: str(int(match[1])) for folder in sorted(os.listdir(directory))
+            if (match := SIZE_FOLDER.match(folder)) and os.path.isdir(os.path.join(directory, folder))}
+
+
+def files_in(directory: str) -> list[str]:
+    """The names of the files in a directory, sorted."""
+    return sorted(file for file in os.listdir(directory) if os.path.isfile(os.path.join(directory, file)))
+
+
+def scan(directory: str, folders: dict[str, str]) -> tuple[list[Entry], list[str]]:
+    """The pngs of the directory and of its folders of a size (with what becomes of them) and the other images, which
+    are left as they are. All as paths relative to the directory."""
+    top = files_in(directory)
+    templates = {file[:-len(".pbr.json")].lower() for file in top if file.lower().endswith(".pbr.json")}
+    #: The files with the size of their folder (None for those directly in the directory).
+    files: list[tuple[str, str | None]] = [(file, None) for file in top]
+    for folder, size in folders.items():
+        files += [(os.path.join(folder, file), size) for file in files_in(os.path.join(directory, folder))]
     entries: list[Entry] = []
     others: list[str] = []
     #: The words of the pngs that do not have their name in Jafg yet, without the size.
     tokens: dict[str, list[str]] = {}
     sizes: dict[str, str] = {}
 
-    for file in files:
-        stem, extension = os.path.splitext(file)
+    for file, folder_size in files:
+        stem, extension = os.path.splitext(os.path.basename(file))
         if extension.lower() in IMAGES:
             others.append(file)
             continue
@@ -193,13 +219,13 @@ def scan(directory: str) -> tuple[list[Entry], list[str]]:
             continue
         entry = Entry(file)
         entries.append(entry)
-        if stem.lower() in templates:
+        if folder_size is None and stem.lower() in templates:
             entry.why = f"the base color of {stem}.pbr.json"
             continue
         match = JAFG_NAME.match(stem)
         if match and match["name"].lower() in NAMES:
             entry.name = NAMES[match["name"].lower()]
-            entry.size = match["size"]
+            entry.size = folder_size or match["size"]
             entry.jafg = True
             continue
         sizes_in_name = list(SIZE.finditer(stem))
@@ -207,6 +233,8 @@ def scan(directory: str) -> tuple[list[Entry], list[str]]:
             last = sizes_in_name[-1]
             sizes[file] = str(int(last[1]))
             stem = stem[:last.start()] + "_" + stem[last.end():]
+        if folder_size:
+            sizes[file] = folder_size
         tokens[file] = words(stem)
 
     # The asset name is what all maps that are not in Jafg yet start with (if they are not only different in size).
@@ -360,7 +388,8 @@ def main() -> None:
     directory = args.directory
 
     # Check everything before writing anything.
-    entries, others = scan(directory)
+    folders = size_folders(directory)
+    entries, others = scan(directory, folders)
     resolve(directory, entries)
     jobs, kept, existing = plan_combines(directory, entries, args.force)
     for module, job in jobs:
@@ -378,6 +407,12 @@ def main() -> None:
             print(f"Leave: {entry.file} ({entry.why})")
     for file in others:
         print(f"Leave: {file} (no png)")
+    # The folders of a size that only hold maps that are moved out of them.
+    moved = {entry.file for entry in renames}
+    emptied = [folder for folder in folders
+               if all(os.path.join(folder, file) in moved for file in os.listdir(os.path.join(directory, folder)))]
+    for folder in emptied:
+        print(f"Remove: {folder}/ (empty in the end)")
     if kept:
         print("Not combined (there is a map for them already): " + ", ".join(kept))
     if existing:
@@ -388,7 +423,7 @@ def main() -> None:
     for module, job in jobs:
         if args.dry_run:
             sources = [source if isinstance(source, str) else source[0] for source in job.sources.values()]
-            print(f"  {os.path.basename(job.output)} from " + ", ".join(os.path.basename(path) for path in sources))
+            print(f"  {os.path.basename(job.output)} from " + ", ".join(os.path.relpath(path, directory) for path in sources))
         elif module is CombineAnisotropy:
             module.run(job, turn)
         else:
@@ -397,6 +432,8 @@ def main() -> None:
     if not args.dry_run:
         for entry in renames:
             os.rename(os.path.join(directory, entry.file), os.path.join(directory, entry.final))
+        for folder in emptied:
+            os.rmdir(os.path.join(directory, folder))
 
     combined = {name for module, name in COMBINES for m, _ in jobs if m is module}
     required = needs(directory, entries, combined)

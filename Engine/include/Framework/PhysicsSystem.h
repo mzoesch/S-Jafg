@@ -102,7 +102,7 @@ struct LPhysicsSystemInterface final
     ///@}
 
     //# Activate / deactivate a body. Note that you need to add a body to the physics system before you can activate it.
-    void ActivateBody(LPhysicsBodyId const& BodyId);
+    ENGINE_API void ActivateBody(LPhysicsBodyId const& BodyId);
     void ActivateBodies(std::span<LPhysicsBodyId const*> BodyId);
     // void ActivateBodiesInAABox(AABox const& Box, BroadPhaseLayerFilter const& BroadPhaseLayerFilter, JPH::ObjectLayerFilter const& ObjectLayerFilter);
     void DeactivateBody(LPhysicsBodyId const& BodyId);

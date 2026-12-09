@@ -22,16 +22,6 @@ NODISCARD Jafg::LNodeSize1 Pixels(f32 const Value) noexcept
     return Jafg::LNodeSize1{Jafg::ENodeSize::StaticPoints, Value};
 }
 
-NODISCARD Jafg::LStylePalette MakePalette(Jgc::WDisplayShell::LStyle const& Style) noexcept
-{
-    return Jafg::LStylePalette{
-        .Normal=  {.Tint=Style.Button,        .Outline=Style.ButtonOutline, .OutlineThickness=1u, .TextTint=Style.Text},
-        .Hover=   {.Tint=0x243142FF_color,    .Outline=Style.Accent,        .OutlineThickness=2u, .TextTint=Style.Text},
-        .Press=   {.Tint=0x2C3D52FF_color,    .Outline=Colors::White,       .OutlineThickness=2u, .TextTint=Colors::White},
-        .Selected={.Tint=0x0E3F58FF_color,    .Outline=Style.Accent,        .OutlineThickness=2u, .TextTint=Colors::White},
-        .Disabled={.Tint=Style.Button,        .Outline=Style.ButtonOutline, .OutlineThickness=1u, .TextTint=Style.DimText},
-        };
-}
 
 //# Calls #OnClick when the left mouse button is released over the node.
 NODISCARD auto OnClicked(TFunction2<void()> OnClick)
@@ -50,6 +40,29 @@ NODISCARD auto OnClicked(TFunction2<void()> OnClick)
 }
 
 } /* ~Namespace <Anonymous> */
+
+Jafg::LStylePalette Jgc::DisplayShell::MakePalette(WDisplayShell::LStyle const& Style) noexcept
+{
+    return Jafg::LStylePalette{
+        .Normal=  {.Tint=Style.Button,        .Outline=Style.ButtonOutline, .OutlineThickness=1u, .TextTint=Style.Text},
+        .Hover=   {.Tint=0x243142FF_color,    .Outline=Style.Accent,        .OutlineThickness=2u, .TextTint=Style.Text},
+        .Press=   {.Tint=0x2C3D52FF_color,    .Outline=Colors::White,       .OutlineThickness=2u, .TextTint=Colors::White},
+        .Selected={.Tint=0x0E3F58FF_color,    .Outline=Style.Accent,        .OutlineThickness=2u, .TextTint=Colors::White},
+        .Disabled={.Tint=Style.Button,        .Outline=Style.ButtonOutline, .OutlineThickness=1u, .TextTint=Style.DimText},
+        };
+}
+
+TJxxUnique<Jafg::WNode> Jgc::DisplayShell::CreateButton(Jafg::LViewport& Viewport, WDisplayShell::LStyle const& Style, LVec2F const Size
+    , TFunction2<void()> OnClick, Jafg::WButton** Out /* = nullptr */)
+{
+    Jafg::WButton* Unused{};
+    return Jafg::NewNode(Viewport).Class<Jafg::WButton>().SaveTo(Out ? Out : &Unused)
+        .MinDesiredSize(::Pixels(Size.x, Size.y))
+        .Palette(MakePalette(Style))
+        .InAllBrushes<&Jafg::LRegionBrush::Radii>(LVec4F{6.0f})
+        .OnKeyEventFocused(::OnClicked(std::move(OnClick)))
+        .Unique();
+}
 
 TJxxUnique<Jafg::WNode> Jgc::DisplayShell::CreateMenuGlyph(Jafg::LViewport& Viewport, LColor const Tint)
 {
@@ -314,7 +327,7 @@ void Jgc::WDisplayShell::RebuildMenu()
         this->MenuList->AddChild(Jafg::NewNode(Viewport).Class<Jafg::WTextButton>().SaveTo(&Entry)
             .Anchor(Jafg::EAnchor::HFill)
             .MinDesiredSize(::Pixels(0.0f, Style.EntryHeight))
-            .Palette(::MakePalette(Style))
+            .Palette(DisplayShell::MakePalette(Style))
             .InAllTextBrushes<&Jafg::LTextBrush::TextScale>(::Pixels(Style.EntryTextSize))
             .InAllTextBrushes<&Jafg::LTextBrush::TextVAlign>(Jafg::ETextVAlign::Center)
             .InAllBrushes<&Jafg::LBoxBrush::Padding>({::Pixels(14.0f), 0.0f})
@@ -389,13 +402,7 @@ std::size_t Jgc::WDisplayShell::GetPageCount() const noexcept
 
 TJxxUnique<Jafg::WNode> Jgc::WDisplayShell::CreateButton(LVec2F const Size, TFunction2<void()> OnClick, Jafg::WButton** Out)
 {
-    Jafg::WButton* Unused{};
-    return Jafg::NewNode(this->GetViewport()).Class<Jafg::WButton>().SaveTo(Out ? Out : &Unused)
-        .MinDesiredSize(::Pixels(Size.x, Size.y))
-        .Palette(::MakePalette(this->Info.Style))
-        .InAllBrushes<&Jafg::LRegionBrush::Radii>(LVec4F{6.0f})
-        .OnKeyEventFocused(::OnClicked(std::move(OnClick)))
-        .Unique();
+    return DisplayShell::CreateButton(this->GetViewport(), this->Info.Style, Size, std::move(OnClick), Out);
 }
 
 TJxxUnique<Jafg::WNode> Jgc::DisplayShell::CreateText(Jafg::LViewport& Viewport, LString Content, f32 const Size, LColor const Tint

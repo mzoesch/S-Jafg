@@ -13,6 +13,7 @@ namespace Jafg
 
 class WButton;
 class WOverlay;
+struct LStylePalette;
 class WText;
 class WVParent;
 
@@ -179,6 +180,15 @@ namespace DisplayShell
 //# A text in the style of the shell.
 NODISCARD JGC_API TJxxUnique<Jafg::WNode> CreateText(Jafg::LViewport& Viewport, LString Content, f32 Size, LColor Tint
     , Jafg::ETextHAlign Align = Jafg::ETextHAlign::Left, Jafg::WText** Out = nullptr);
+
+//# The colors of the buttons of a shell: Selected ones (e.g., an engaged toggle) in the accent color.
+NODISCARD JGC_API Jafg::LStylePalette MakePalette(WDisplayShell::LStyle const& Style) noexcept;
+//#
+//# A button in the style of the shell, #Size pixels large. #OnClick is called when the left mouse button is released
+//# over it. Its children are not hit-tested (e.g., its texts).
+//#
+NODISCARD JGC_API TJxxUnique<Jafg::WNode> CreateButton(Jafg::LViewport& Viewport, WDisplayShell::LStyle const& Style, LVec2F Size
+    , TFunction2<void()> OnClick, Jafg::WButton** Out = nullptr);
 
 //# The menu symbol: Three bars.
 NODISCARD JGC_API TJxxUnique<Jafg::WNode> CreateMenuGlyph(Jafg::LViewport& Viewport, LColor Tint);

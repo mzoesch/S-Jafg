@@ -119,19 +119,43 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
             , Jafg::EStaticMeshStateBits::PhysicsReady | Jafg::EStaticMeshStateBits::Triangles
             )};
         auto* const PilotSeat{Projection.FindByName("PilotSeat")};
-        auto* const RampInputPad{Projection.FindByName("RampInputPad")};
-        check(PilotSeat && RampInputPad)
-        /* The screen of the pad: Its child "Display". */
-        Jafg::AStaticMeshComponent* RampDisplay{};
-        for (Jafg::LMeshSceneProjection::LNode const& Node: Projection.Nodes)
+        check(PilotSeat)
+        /*
+         * The pads next to the ramp, one outside and one inside ("RampInputPad1", "RampInputPad2", ...), each with its
+         * screen as a child ("Display...").
+         */
+        struct LRampPad final
         {
-            if (Node.Component->GetParent() == RampInputPad && Node.Name.starts_with("Display"))
+            LString Name;
+            Jafg::AStaticMeshComponent* Display{};
+        };
+        TArray<LRampPad> RampPads;
+        for (Jafg::LMeshSceneProjection::LNode const& Pad: Projection.Nodes)
+        {
+            if (!Pad.Name.starts_with("RampInputPad"))
             {
-                RampDisplay = Jafg::DynamicCast<Jafg::AStaticMeshComponent>(Node.Component);
-                break;
+                continue;
             }
+            Jafg::AStaticMeshComponent* PadDisplay{};
+            for (Jafg::LMeshSceneProjection::LNode const& Node: Projection.Nodes)
+            {
+                if (Node.Component->GetParent() == Pad.Component && Node.Name.starts_with("Display"))
+                {
+                    PadDisplay = Jafg::DynamicCast<Jafg::AStaticMeshComponent>(Node.Component);
+                    break;
+                }
+            }
+            if (!PadDisplay)
+            {
+                LOG_WARNING(LogJgc, "[Ship]: The ramp pad [{}] has no display. It cannot open the ramp.", Pad.Name)
+                continue;
+            }
+            RampPads.push_back(LRampPad{.Name = LString{Pad.Name}, .Display = PadDisplay});
         }
-        check(RampDisplay)
+        if (RampPads.empty())
+        {
+            LOG_WARNING(LogJgc, "[Ship]: There is no ramp pad. Nothing opens the ramp.")
+        }
 
         /* The ramps (clip "OpenRamp"). Their colliders move with them. */
         auto& Animation{Actor.EmplaceComponent<Jafg::AMeshSceneAnimationComponent>([&Projection](Jafg::AMeshSceneAnimationComponent& Comp)
@@ -143,33 +167,39 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
             Comp.AddAnimations(JgcInfo, "Vehicles/SVS26/SVS26.glb");
         })};
         /*
-         * The pad outside next to the ramp opens and closes it, with the button on its screen (7 x 16 cm, 2.5 pixels per
-         * millimeter: about as sharp as it is seen from an arm's length away). Drawn when the ramp changes and while
-         * someone points at it.
+         * Each pad opens and closes the ramp, with the button on its screen (7 x 16 cm, 2.5 pixels per millimeter: about
+         * as sharp as it is seen from an arm's length away). Drawn when the ramp changes and while someone points at it,
+         * so all pads show the same state.
          */
-        Actor.EmplaceComponent<ADisplayComponent>([RampDisplay, &Animation](ADisplayComponent& Comp)
+        for (LRampPad const& Pad: RampPads)
         {
-#if JAFG_WITH_EDITOR
-            Comp.EditorName = "RampDisplay";
-#endif /* JAFG_WITH_EDITOR */
-            Comp.MaxInteractionDistance = 6.0f;
-            Comp.SetScreen(*RampDisplay, rhi::extent2{175, 400});
-            if (Comp.HasViewport())
+            Actor.EmplaceComponent<ADisplayComponent>([&Pad, &Animation](ADisplayComponent& Comp)
             {
-                WAnimationToggleDisplay::Open(Comp, {
-                    .Animation = &Animation,
-                    .Clip = "OpenRamp",
-                    .Title = "Ramp",
-                    .OnText = "Open ramp",
-                    .OffText = "Close ramp",
-                    });
-            }
-        });
+#if JAFG_WITH_EDITOR
+                Comp.EditorName = algo::sprintf("{}Display", Pad.Name);
+#endif /* JAFG_WITH_EDITOR */
+                Comp.MaxInteractionDistance = 6.0f;
+                Comp.SetScreen(*Pad.Display, rhi::extent2{175, 400});
+                if (Comp.HasViewport())
+                {
+                    WAnimationToggleDisplay::Open(Comp, {
+                        .Animation = &Animation,
+                        .Clip = "OpenRamp",
+                        .Title = "Ramp",
+                        .OnText = "Open ramp",
+                        .OffText = "Close ramp",
+                        });
+                }
+            });
+        }
 
         /*
          * The displays of the cockpit, in front of the pilot below the windshield (each 18 x 18 cm, 2.5 pixels per
-         * millimeter as the pad). Each can show every screen of a vehicle (picked in its menu) and starts with its own.
+         * millimeter as the pad). Each can show every screen of a vehicle (picked in its menu) and starts with its own:
+         * The velocity on top, the acceleration on the right, and the dampeners (buttons) at the bottom, nearest to
+         * the hands.
          */
+        TArray<ADisplayComponent*> CockpitDisplays;
         struct LCockpitDisplay final
         {
             LStringView Node;
@@ -178,8 +208,8 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
         for (LCockpitDisplay const& Cockpit: std::initializer_list<LCockpitDisplay>{
             {.Node = "DisplayUp", .Screen = "Velocity"},
             {.Node = "DisplayLeft", .Screen = "Power"},
-            {.Node = "DisplayRight", .Screen = "Fuel"},
-            {.Node = "DisplayDown", .Screen = "Shields"},
+            {.Node = "DisplayRight", .Screen = "Acceleration"},
+            {.Node = "DisplayDown", .Screen = "Dampeners"},
             })
         {
             auto* const Screen{Jafg::DynamicCast<Jafg::AStaticMeshComponent>(Projection.FindByName(Cockpit.Node))};
@@ -188,7 +218,7 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
                 LOG_WARNING(LogJgc, "[Ship]: The cockpit has no display [{}].", Cockpit.Node)
                 continue;
             }
-            Actor.EmplaceComponent<ADisplayComponent>([Screen, &Cockpit](ADisplayComponent& Comp)
+            CockpitDisplays.push_back(&Actor.EmplaceComponent<ADisplayComponent>([Screen, &Cockpit](ADisplayComponent& Comp)
             {
 #if JAFG_WITH_EDITOR
                 Comp.EditorName = LString{Cockpit.Node};
@@ -201,7 +231,7 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
                         .Screen = LString{Cockpit.Screen},
                         });
                 }
-            });
+            }));
         }
 
         /*
@@ -228,7 +258,7 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
          * (its root) are a bit behind it, so that the back is against the backrest and the thighs lie on the cushion
          * (at 0.45 m, as in "Misc_Sitting").
          */
-        Actor.EmplaceComponent<AVehicleComponent>([PilotSeat](AVehicleComponent& Comp)
+        auto& Vehicle{Actor.EmplaceComponent<AVehicleComponent>([PilotSeat](AVehicleComponent& Comp)
         {
             Comp.SetVehicleType(EVehicle::Dynamic3D);
             Comp.SetInteractionPart(PilotSeat);
@@ -236,7 +266,12 @@ Jgc::AVehicleComponent& Jgc::JOwssGenerationSubsystem::SpawnShip(LWorldVec3 cons
             /* The seat turns around to the cabin to be sat on and left, and back to the front. */
             Comp.SeatClip = "ExitPilotSeat";
             Comp.MaxInteractionDistance = 6.0f;
-        });
+        })};
+        /* The screens show the dampeners (e.g., the dampener buttons, drawn on demand): Draw them when they change. */
+        for (ADisplayComponent* Display: CockpitDisplays)
+        {
+            Display->MarkDirtyOn(Vehicle.OnDampenersChanged);
+        }
         /* After the vehicle, so that a driver leaves before the avatar is torn down. */
         Actor.EmplaceComponent<Jafg::AAvatarComponent>();
         Actor.EmplaceComponent<AVehicleInputComponent>();

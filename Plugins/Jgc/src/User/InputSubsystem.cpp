@@ -6,6 +6,7 @@
 #include "User/Input/UserInputRegistry.h"
 #include "Framework/PersonaController.h"
 #include "User/Input/UserInput.h"
+#include "Jgc/Framework/Vehicle.h"
 #include "Jgc/Framework/VehicleInputComponent.h"
 #include "Jgc/Framework/CharacterInputComponent.h"
 #include "Jgc/Framework/CustomizationInputComponent.h"
@@ -139,46 +140,51 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
                 return {};
             },});
 
+        /*
+         * Turning, as the velocity display shows it: Pitch up turns the nose up, yaw right turns it right, and roll right
+         * turns the top right. The order of the triggers is what saved key bindings refer to.
+         */
         Context->MapAction({
             .Tag = Jafg::LUserInputTag::ToTag("Torque"),
+            .DisplayName = "Turn",
             .Category = Jafg::EInputActionCategory::Axis3D,
             .Triggers = TArray<Jafg::LInputTrigger>{}
                 .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
-                    .DisplayName = "Positive Pitch",
+                    .DisplayName = "Pitch Up",
                     .TriggerFlags = Jafg::EInputActionTriggerBits::Ongoing,
                     .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::NumPadEight).value()},
                     })
                 .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
-                    .DisplayName = "Negative Pitch",
+                    .DisplayName = "Pitch Down",
                     .TriggerFlags = Jafg::EInputActionTriggerBits::Ongoing,
                     .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::NumPadFive).value()},
                     .Modifiers = Jafg::LInputActionMappedTriggerModifiers{}
                         .reflexive_emplace_back(Jafg::MakeInputModifier<Jafg::LInputActionMappedKeyNegateModifier>())
                     })
                 .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
-                    .DisplayName = "Positive Yaw",
+                    .DisplayName = "Yaw Right",
                     .TriggerFlags = Jafg::EInputActionTriggerBits::Ongoing,
                     .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::NumPadSix).value()},
+                    .Modifiers = Jafg::LInputActionMappedTriggerModifiers{}
+                        .reflexive_emplace_back(Jafg::MakeInputModifier<Jafg::LInputActionMappedKeySwizzleXYModifier>())
+                    })
+                .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
+                    .DisplayName = "Yaw Left",
+                    .TriggerFlags = Jafg::EInputActionTriggerBits::Ongoing,
+                    .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::NumPadFour).value()},
                     .Modifiers = Jafg::LInputActionMappedTriggerModifiers{}
                         .reflexive_emplace_back(Jafg::MakeInputModifier<Jafg::LInputActionMappedKeySwizzleXYModifier>())
                         .reflexive_emplace_back(Jafg::MakeInputModifier<Jafg::LInputActionMappedKeyNegateModifier>())
                     })
                 .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
-                    .DisplayName = "Negative Yaw",
-                    .TriggerFlags = Jafg::EInputActionTriggerBits::Ongoing,
-                    .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::NumPadFour).value()},
-                    .Modifiers = Jafg::LInputActionMappedTriggerModifiers{}
-                        .reflexive_emplace_back(Jafg::MakeInputModifier<Jafg::LInputActionMappedKeySwizzleXYModifier>())
-                    })
-                .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
-                    .DisplayName = "Positive Roll",
+                    .DisplayName = "Roll Right",
                     .TriggerFlags = Jafg::EInputActionTriggerBits::Ongoing,
                     .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::NumPadNine).value()},
                     .Modifiers = Jafg::LInputActionMappedTriggerModifiers{}
                         .reflexive_emplace_back(Jafg::MakeInputModifier<Jafg::LInputActionMappedKeySwizzleXZModifier>())
                     })
                 .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
-                    .DisplayName = "Negative Roll",
+                    .DisplayName = "Roll Left",
                     .TriggerFlags = Jafg::EInputActionTriggerBits::Ongoing,
                     .DefaultKeys = {Frontend.GetPhysicalKey(Jafg::ELogicalKey::NumPadSeven).value()},
                     .Modifiers = Jafg::LInputActionMappedTriggerModifiers{}
@@ -191,7 +197,7 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
                 {
                     if (auto* Comp{Possessed->GetComponent<AVehicleInputComponent>()})
                     {
-                        Comp->OnVehicleTorque(Value);
+                        Comp->OnVehicleTurn(Value);
                     }
                     else
                     {
@@ -306,8 +312,10 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
                 return {};
             },});
 
+        /* Every dampener at once: On if any is off, else off. */
         Context->MapAction({
             .Tag = Jafg::LUserInputTag::ToTag("ToggleDampeners"),
+            .DisplayName = "Toggle All Dampeners",
             .Category = Jafg::EInputActionCategory::Boolean,
             .Triggers = TArray<Jafg::LInputTrigger>{}
                 .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
@@ -325,6 +333,44 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
                 }
                 return {};
             },});
+
+        /* The dampener of each axis on its own. Not bound by default. */
+        struct LDampenerAction final
+        {
+            LStringView Tag;
+            LStringView DisplayName;
+            EVehicleAxis Axis;
+        };
+        for (LDampenerAction const& Dampener: std::initializer_list<LDampenerAction>{
+            {.Tag = "ToggleDampenerX", .DisplayName = "Toggle Left/Right Dampener", .Axis = EVehicleAxis::X},
+            {.Tag = "ToggleDampenerY", .DisplayName = "Toggle Up/Down Dampener", .Axis = EVehicleAxis::Y},
+            {.Tag = "ToggleDampenerZ", .DisplayName = "Toggle Forward/Back Dampener", .Axis = EVehicleAxis::Z},
+            {.Tag = "ToggleDampenerPitch", .DisplayName = "Toggle Pitch Dampener", .Axis = EVehicleAxis::Pitch},
+            {.Tag = "ToggleDampenerYaw", .DisplayName = "Toggle Yaw Dampener", .Axis = EVehicleAxis::Yaw},
+            {.Tag = "ToggleDampenerRoll", .DisplayName = "Toggle Roll Dampener", .Axis = EVehicleAxis::Roll},
+            })
+        {
+            Context->MapAction({
+                .Tag = Jafg::LUserInputTag::ToTag(Dampener.Tag),
+                .DisplayName = LString{Dampener.DisplayName},
+                .Category = Jafg::EInputActionCategory::Boolean,
+                .Triggers = TArray<Jafg::LInputTrigger>{}
+                    .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
+                        .TriggerFlags = Jafg::EInputActionTriggerBits::Triggered,
+                        .DefaultKeys = {},
+                        }),
+                .Callback = [Axis = Dampener.Axis](Jafg::LInputCallback const& Data, Jafg::LInputActionValue&) -> Jafg::LOnUserInputActionResult
+                {
+                    if (auto* Possessed{Data.Controller.GetPossessedActor()})
+                    {
+                        if (auto* Comp{Possessed->GetComponent<AVehicleInputComponent>()})
+                        {
+                            Comp->ToggleDampener(Axis);
+                        }
+                    }
+                    return {};
+                },});
+        }
 
         /* Hold to show the cursor instead of looking around. Also on the press, so that nothing else takes it. */
         Context->MapAction({
@@ -599,8 +645,10 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
                 return ::ForCharacterInput(Data, [](ACharacterInputComponent& Comp) { Comp.ToggleJetpack(); });
             },});
 
+        /* Every dampener at once: On if any is off, else off. */
         Context->MapAction({
             .Tag = Jafg::LUserInputTag::ToTag("ToggleDampeners"),
+            .DisplayName = "Toggle All Dampeners",
             .Category = Jafg::EInputActionCategory::Boolean,
             .Triggers = TArray<Jafg::LInputTrigger>{}
                 .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
@@ -678,6 +726,44 @@ void Jgc::JInputSubsystem::Initialize(Jafg::LSubsystemCollection& Collection)
             {
                 return ::ForCharacterInput(Data, [&Value](ACharacterInputComponent& Comp) { Comp.OnZoom(Value); });
             },});
+
+        /* The dampener of each axis on its own. Not bound by default. */
+        struct LDampenerAction final
+        {
+            LStringView Tag;
+            LStringView DisplayName;
+            EVehicleAxis Axis;
+        };
+        for (LDampenerAction const& Dampener: std::initializer_list<LDampenerAction>{
+            {.Tag = "ToggleDampenerX", .DisplayName = "Toggle Left/Right Dampener", .Axis = EVehicleAxis::X},
+            {.Tag = "ToggleDampenerY", .DisplayName = "Toggle Up/Down Dampener", .Axis = EVehicleAxis::Y},
+            {.Tag = "ToggleDampenerZ", .DisplayName = "Toggle Forward/Back Dampener", .Axis = EVehicleAxis::Z},
+            {.Tag = "ToggleDampenerPitch", .DisplayName = "Toggle Pitch Dampener", .Axis = EVehicleAxis::Pitch},
+            {.Tag = "ToggleDampenerYaw", .DisplayName = "Toggle Yaw Dampener", .Axis = EVehicleAxis::Yaw},
+            {.Tag = "ToggleDampenerRoll", .DisplayName = "Toggle Roll Dampener", .Axis = EVehicleAxis::Roll},
+            })
+        {
+            Context->MapAction({
+                .Tag = Jafg::LUserInputTag::ToTag(Dampener.Tag),
+                .DisplayName = LString{Dampener.DisplayName},
+                .Category = Jafg::EInputActionCategory::Boolean,
+                .Triggers = TArray<Jafg::LInputTrigger>{}
+                    .reflexive_emplace_back(Jafg::LInputTrigger::CreateInfo{
+                        .TriggerFlags = Jafg::EInputActionTriggerBits::Triggered,
+                        .DefaultKeys = {},
+                        }),
+                .Callback = [Axis = Dampener.Axis](Jafg::LInputCallback const& Data, Jafg::LInputActionValue&) -> Jafg::LOnUserInputActionResult
+                {
+                    if (auto* Possessed{Data.Controller.GetPossessedActor()})
+                    {
+                        if (auto* Comp{Possessed->GetComponent<AVehicleInputComponent>()})
+                        {
+                            Comp->ToggleDampener(Axis);
+                        }
+                    }
+                    return {};
+                },});
+        }
 
         /* Hold to show the cursor instead of looking around. Also on the press, so that nothing else takes it. */
         Context->MapAction({

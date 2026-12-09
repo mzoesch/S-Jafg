@@ -13,6 +13,7 @@
 #include "Framework/StaticMeshComponent.h"
 #include "Framework/ColliderComponent.h"
 #include "Framework/MeshSceneAnimationComponent.h"
+#include "Framework/SupremePolicies.h"
 
 namespace
 {
@@ -53,6 +54,10 @@ void Jgc::AVehicleComponent::OnAttach(Jafg::AActor& Owner)
             Rigid.SetPhysicsLayer(::HasColliders(Rigid) ? Jafg::EPhysicsLayer::Hull : Jafg::EPhysicsLayer::Dynamic);
             Rigid.MakeConvex(this->GetMutableVehicleMesh().GetMutableMesh());
             Rigid.AddToSimulation(Jafg::ESimulationAddingBehavior::Activate);
+            /* No drag in space: Only the dampeners (see #Steer) slow the vehicle down. */
+            Jafg::LPhysicsBody Body{Rigid.GetRigidObject()};
+            Body.SetLinearDamping(0.0f);
+            Body.SetAngularDamping(0.0f);
 
             break;
         }
@@ -449,38 +454,251 @@ void Jgc::AVehicleComponent::Exit()
     }
 }
 
+LStringView Jgc::VehicleAxis::GetDisplayName(EVehicleAxis const Axis) noexcept
+{
+    switch (Axis)
+    {
+    case EVehicleAxis::X:       return "Left / Right";
+    case EVehicleAxis::Y:       return "Up / Down";
+    case EVehicleAxis::Z:       return "Forward / Back";
+    case EVehicleAxis::Pitch:   return "Pitch";
+    case EVehicleAxis::Yaw:     return "Yaw";
+    case EVehicleAxis::Roll:    return "Roll";
+    default:                    return "Unknown";
+    }
+}
+
+void Jgc::AVehicleComponent::AddThrustInput(LVec3F const& Thrust) noexcept
+{
+    if (std::size_t const Frame{this->GetEngine().FrameCount}; this->InputFrame != Frame)
+    {
+        this->InputFrame = Frame;
+        this->ThrustInput = LVec3F{0.0f};
+        this->TurnInput = LVec3F{0.0f};
+    }
+    this->ThrustInput += Thrust;
+}
+
+void Jgc::AVehicleComponent::AddTurnInput(LVec3F const& Turn) noexcept
+{
+    if (std::size_t const Frame{this->GetEngine().FrameCount}; this->InputFrame != Frame)
+    {
+        this->InputFrame = Frame;
+        this->ThrustInput = LVec3F{0.0f};
+        this->TurnInput = LVec3F{0.0f};
+    }
+    this->TurnInput += Turn;
+}
+
+LVec3F Jgc::AVehicleComponent::GetThrustInput() const noexcept
+{
+    if (this->InputFrame != this->GetEngine().FrameCount)
+    {
+        return LVec3F{0.0f};
+    }
+    return LVec3F{maths::clamp(this->ThrustInput.x, -1.0f, 1.0f), maths::clamp(this->ThrustInput.y, -1.0f, 1.0f), maths::clamp(this->ThrustInput.z, -1.0f, 1.0f)};
+}
+
+LVec3F Jgc::AVehicleComponent::GetTurnInput() const noexcept
+{
+    if (this->InputFrame != this->GetEngine().FrameCount)
+    {
+        return LVec3F{0.0f};
+    }
+    return LVec3F{maths::clamp(this->TurnInput.x, -1.0f, 1.0f), maths::clamp(this->TurnInput.y, -1.0f, 1.0f), maths::clamp(this->TurnInput.z, -1.0f, 1.0f)};
+}
+
+void Jgc::AVehicleComponent::SetDampenerEngaged(EVehicleAxis const Axis, bool const bEngaged)
+{
+    u8 const Bit{GetDampenerBit(Axis)};
+    this->SetDampeners(bEngaged ? static_cast<u8>(this->Dampeners | Bit) : static_cast<u8>(this->Dampeners & ~Bit));
+}
+
+void Jgc::AVehicleComponent::SetAllDampenersEngaged(bool const bEngaged)
+{
+    this->SetDampeners(bEngaged ? AllDampeners : u8{0});
+}
+
+void Jgc::AVehicleComponent::ToggleAllDampeners()
+{
+    this->SetAllDampenersEngaged(!this->AreAllDampenersEngaged());
+}
+
+void Jgc::AVehicleComponent::SetDampeners(u8 const NewDampeners)
+{
+    if (this->Dampeners == NewDampeners)
+    {
+        return;
+    }
+    this->Dampeners = NewDampeners;
+    LOG_VERBOSE(LogJgc, "[{}]: Inertial dampeners engaged: [{}/{}] (mask {:#04x})."
+        , this->GetNameAsString(), this->GetEngagedDampenerCount(), VehicleAxis::All.size(), this->Dampeners)
+
+    /*
+     * A vehicle that its dampeners held still may have fallen asleep. Without the dampener (e.g., of the up axis), it
+     * has to fall again.
+     */
+    if (this->IsOwningActorValid())
+    {
+        if (auto& Rigid{this->GetRigidComponent()}; Rigid.IsAddedToSimulation())
+        {
+            Rigid.GetParentPhysicsSystem().GetBodyInterfaceNoLock().ActivateBody(Rigid.GetRigidObject().GetID());
+        }
+    }
+    this->OnDampenersChanged.Broadcast();
+}
+
+f32 Jgc::AVehicleComponent::GetThrust(EVehicleAxis const Axis, bool const bPositive) const noexcept
+{
+    f32 Result{};
+    switch (Axis)
+    {
+    case EVehicleAxis::X:       Result = this->LateralThrust; break;
+    case EVehicleAxis::Y:       Result = bPositive ? this->UpThrust : this->DownThrust; break;
+    case EVehicleAxis::Z:       Result = bPositive ? this->ForwardThrust : this->BackwardThrust; break;
+    case EVehicleAxis::Pitch:   Result = maths::radians(this->PitchAcceleration); break;
+    case EVehicleAxis::Yaw:     Result = maths::radians(this->YawAcceleration); break;
+    case EVehicleAxis::Roll:    Result = maths::radians(this->RollAcceleration); break;
+    default:                    break;
+    }
+    return maths::max(Result, 0.0f);
+}
+
+f32 Jgc::AVehicleComponent::GetThrustToWeight() const noexcept
+{
+    f32 const Weight{maths::magnitude(this->Gravity)};
+    return Weight > 1.0e-3f ? maths::max(this->UpThrust, 0.0f) / Weight : std::numeric_limits<f32>::infinity();
+}
+
 void Jgc::AVehicleComponent::ParentPhysicsTick(f32 Dt, bool bFollowup)
 {
     Super::ParentPhysicsTick(Dt, bFollowup);
 
-    /* Without dampeners the vehicle keeps drifting and turning. */
-    if (auto Rigid{this->GetRigidComponent().GetRigidObject()}; this->bDampeners && Rigid.IsActive())
+    auto& Rigid{this->GetRigidComponent()};
+    if (!Rigid.IsAddedToSimulation() || !(Dt > 0.0f))
     {
-        if (this->bLastUserThrust < this->GetEngine().FrameCount)
-        {
-            constexpr f32 Deceleration = 100.0f;
+        return;
+    }
 
-            LVec3F Direction{Rigid.GetLinearVelocity()};
-            f32 V1{maths::squared_magnitude(Direction)};
-            if (V1 > 0.0f)
+    Jafg::LPhysicsBody const Body{Rigid.GetRigidObject()};
+    LVec3F const Velocity{Body.GetLinearVelocity()};
+    LVec3F const AngularVelocity{Body.GetAngularVelocity()};
+
+    /* What pulls it in this step: The gravity of the world and of the volumes around it (see LWorld::ApplyNonUniformGravity). */
+    LVec3F NewGravity{0.0f};
+    if (auto const* Policies{this->GetWorld().GetSupremePolicies()})
+    {
+        NewGravity = Policies->GetGravityAt(Body.GetCenterOfMassPosition(), &this->GetOwningActor())
+            * Rigid.GetParentPhysicsSystem().GetBodyInterfaceNoLock().GetGravityFactor(Body.GetID());
+    }
+
+    this->Measure(Velocity, AngularVelocity, Dt);
+    this->Gravity = NewGravity;
+    (void)this->Steer(Body, Velocity, AngularVelocity, Dt);
+}
+
+void Jgc::AVehicleComponent::Measure(LVec3F const& Velocity, LVec3F const& AngularVelocity, f32 const Dt) noexcept
+{
+    if (this->LastVelocities)
+    {
+        /* Over the last step. Gravity is still the one of that step. */
+        LVec3F const Linear{(Velocity - this->LastVelocities->first) / Dt};
+        LVec3F const Angular{(AngularVelocity - this->LastVelocities->second) / Dt};
+        f32 const Blend{1.0f - std::exp(-Dt / AccelerationSmoothing)};
+        this->Acceleration += (Linear - this->Acceleration) * Blend;
+        this->ProperAcceleration += ((Linear - this->Gravity) - this->ProperAcceleration) * Blend;
+        this->AngularAcceleration += (Angular - this->AngularAcceleration) * Blend;
+    }
+    this->LastVelocities = std::pair{Velocity, AngularVelocity};
+
+    this->PeakGForceAge += Dt;
+    if (f32 const GForce{this->GetGForce()}; GForce >= this->PeakGForce || this->PeakGForceAge > PeakGForceHoldTime)
+    {
+        this->PeakGForce = GForce;
+        this->PeakGForceAge = 0.0f;
+    }
+}
+
+bool Jgc::AVehicleComponent::Steer(Jafg::LPhysicsBody const& Body, LVec3F const& Velocity, LVec3F const& AngularVelocity, f32 const Dt)
+{
+    bool const bInControl{this->IsDriverInControl()};
+    LVec3F const Thrust{bInControl ? this->GetThrustInput() : LVec3F{0.0f}};
+    LVec3F const Turn{bInControl ? this->GetTurnInput() : LVec3F{0.0f}};
+    /* Around the axes of the vehicle: The nose goes up around -X, right around -Y, and the top goes right around +Z. */
+    LVec3F const TurnAround{-Turn.x, -Turn.y, Turn.z};
+
+    this->ThrustOutput.fill(0.0f);
+    /* A sleeping vehicle rests (e.g., landed, or held still by its dampeners). Only the driver wakes it up. */
+    if (!Body.IsActive() && Thrust == LVec3F{0.0f} && Turn == LVec3F{0.0f})
+    {
+        return false;
+    }
+
+    /* Everything along and around the axes of the vehicle. */
+    LWorldQuat const Rotation{Body.GetRotation()};
+    LWorldQuat const Inverse{maths::inverse(Rotation)};
+    LVec3F const LocalVelocity{Inverse * LWorldVec3{Velocity}};
+    LVec3F const LocalAngularVelocity{Inverse * LWorldVec3{AngularVelocity}};
+    LVec3F const LocalGravity{Inverse * LWorldVec3{this->Gravity}};
+
+    LVec3F LinearChange{0.0f};
+    LVec3F AngularChange{0.0f};
+    for (EVehicleAxis const Axis: VehicleAxis::All)
+    {
+        std::size_t const Component{VehicleAxis::GetComponent(Axis)};
+        bool const bLinear{VehicleAxis::IsLinear(Axis)};
+        f32 const Input{bLinear ? Thrust[static_cast<i32>(Component)] : TurnAround[static_cast<i32>(Component)]};
+        f32 const Current{bLinear ? LocalVelocity[static_cast<i32>(Component)] : LocalAngularVelocity[static_cast<i32>(Component)]};
+        f32 const Positive{this->GetThrust(Axis, true)};
+        f32 const Negative{this->GetThrust(Axis, false)};
+        bool const bDamped{this->IsDampenerEngaged(Axis)};
+
+        /* The acceleration that is asked for, before the thrusters limit it. */
+        f32 Wanted{0.0f};
+        if (Input != 0.0f)
+        {
+            if (!bLinear && bDamped)
             {
-                f32 V2{maths::max(0.0f, V1 - Deceleration * Dt)};
-                Rigid.SetLinearVelocity(Direction * (V2/V1));
+                /* The dampener holds the rate that the input asks for, instead of turning faster and faster. */
+                Wanted = (Input * this->GetMaxTurnRate(Axis) - Current) / Dt;
+            }
+            else
+            {
+                Wanted = Input * (Input > 0.0f ? Positive : Negative);
             }
         }
-
-        if (this->bLastUserTorque < this->GetEngine().FrameCount)
+        else if (bDamped)
         {
-            constexpr f32 Deceleration = 0.01f;
-
-            LVec3F Direction{Rigid.GetAngularVelocity()};
-            f32 V1{maths::squared_magnitude(Direction)};
-            if (V1 > 0.0f)
-            {
-                f32 V2{maths::max(0.0f, V1 - Deceleration * Dt)};
-                Rigid.SetAngularVelocity(Direction * (V2/V1));
-            }
+            /* Stop along the axis: Cancel the velocity, and what gravity adds to it in this step. */
+            Wanted = -(Current / Dt + (bLinear ? LocalGravity[static_cast<i32>(Component)] : 0.0f));
         }
+
+        f32 const Applied{maths::clamp(Wanted, -Negative, Positive)};
+        f32 const Capacity{Applied >= 0.0f ? Positive : Negative};
+        this->ThrustOutput[std::to_underlying(Axis)] = Capacity > 0.0f ? Applied / Capacity : 0.0f;
+        (bLinear ? LinearChange : AngularChange)[static_cast<i32>(Component)] = Applied * Dt;
+    }
+
+    if (LinearChange == LVec3F{0.0f} && AngularChange == LVec3F{0.0f})
+    {
+        return false;
+    }
+    auto& Rigid{this->GetRigidComponent()};
+    Rigid.GetParentPhysicsSystem().GetBodyInterfaceNoLock().AddLinearAndAngularVelocity(Body.GetID()
+        , LVec3F{Rotation * LWorldVec3{LinearChange}}
+        , LVec3F{Rotation * LWorldVec3{AngularChange}}
+        );
+    return true;
+}
+
+f32 Jgc::AVehicleComponent::GetMaxTurnRate(EVehicleAxis const Axis) const noexcept
+{
+    switch (Axis)
+    {
+    case EVehicleAxis::Pitch:   return maths::radians(maths::max(this->MaxPitchRate, 0.0f));
+    case EVehicleAxis::Yaw:     return maths::radians(maths::max(this->MaxYawRate, 0.0f));
+    case EVehicleAxis::Roll:    return maths::radians(maths::max(this->MaxRollRate, 0.0f));
+    default:                    return 0.0f;
     }
 }
 
@@ -508,26 +726,4 @@ Jafg::AStaticMeshComponent& Jgc::AVehicleComponent::GetMutableVehicleMesh()
         return Count + (Comp->template IsA<Jafg::AStaticMeshComponent>() ? 1u : 0u);
     }) == 1u)
     return this->GetOwningActor().GetRootComponent().GetComponentChecked<Jafg::AStaticMeshComponent>();
-}
-
-void Jgc::AVehicleComponent::AddThrust(LVec3F const& Thrust, bool bUserInput)
-{
-    auto& Rigid{this->GetRigidComponent()};
-    Rigid.GetParentPhysicsSystem().GetBodyInterfaceNoLock().AddLocalForce(Rigid.GetRigidObject().GetID(), Thrust);
-    check(Rigid.GetRigidObject().IsActive())
-    if (bUserInput)
-    {
-        this->bLastUserThrust = this->GetEngine().FrameCount;
-    }
-}
-
-void Jgc::AVehicleComponent::AddTorque(LVec3F const& Torque, bool bUserInput)
-{
-    auto& Rigid{this->GetRigidComponent()};
-    Rigid.GetParentPhysicsSystem().GetBodyInterfaceNoLock().AddLocalTorque(Rigid.GetRigidObject().GetID(), Torque);
-    check(Rigid.GetRigidObject().IsActive())
-    if (bUserInput)
-    {
-        this->bLastUserTorque = this->GetEngine().FrameCount;
-    }
 }

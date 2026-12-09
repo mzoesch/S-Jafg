@@ -12,7 +12,6 @@
 #include "Framework/Lackey.h"
 #include "Framework/MovementTypes.h"
 #include "Jgc/Framework/Vehicle.h"
-#include "Jgc/User/Frontend/StatusHud.h"
 
 void Jgc::AVehicleInputComponent::OnGarbage(Jafg::EJxxRecordTearDownReason Reason)
 {
@@ -22,8 +21,6 @@ void Jgc::AVehicleInputComponent::OnGarbage(Jafg::EJxxRecordTearDownReason Reaso
         auto* Ctrl{this->GetOwningController()};
         this->Cursor.Reset(Ctrl ? Ctrl->TryGetOwningLackey<Jafg::ELackey::Local>() : nullptr);
     }
-    /* Also when the world goes away. The HUD lives in the viewport, which stays. */
-    WStatusHud::Hide(&this->Hud);
     Super::OnGarbage(Reason);
 }
 
@@ -36,14 +33,6 @@ void Jgc::AVehicleInputComponent::OnPossessionChanged(Jafg::APersonaController* 
     /* Every drive starts looking ahead, also out of the head. */
     this->DriverLook = LVec2F{0.0f};
     this->bDriverLookRecentering = false;
-    WStatusHud::Hide(&this->Hud);
-    if (auto* Lackey{New ? New->TryGetOwningLackey<Jafg::ELackey::Local>() : nullptr})
-    {
-        WStatusHud& NewHud{WStatusHud::Show(*Lackey, &this->Hud)};
-        this->HudSpeedRow = NewHud.AddRow("Speed");
-        this->HudDampenersRow = NewHud.AddRow("Dampeners");
-        this->UpdateHud();
-    }
     if (New)
     {
         /* Every drive starts looking ahead. */
@@ -64,7 +53,6 @@ void Jgc::AVehicleInputComponent::ParentTick(f32 Dt)
         this->FreeLook.Reset();
         return;
     }
-    this->UpdateHud();
     this->Cursor.Update(this->GetCursorUser(), Dt);
 
     /* Out of the head, free look turns the head. From outside, it turns the view around the vehicle. */
@@ -243,25 +231,18 @@ Jgc::AVehicleComponent* Jgc::AVehicleInputComponent::GetVehicle() const noexcept
 
 void Jgc::AVehicleInputComponent::OnVehicleStrafe(Jafg::LInputActionValue const& Value)
 {
+    /* One call per held key. The vehicle adds them up for this frame and applies them in every physics tick of it. */
     if (auto* Vehicle{this->GetVehicle()}; Vehicle && Vehicle->IsDriverInControl())
     {
-        auto VelocityMultiplier{10_r};
-        Vehicle->AddThrust(
-            Value.GetAxis3DValue() * static_cast<f32>(this->GetWorld().GetDeltaTime()) * VelocityMultiplier * 90'000'000.0f
-            , true
-            );
+        Vehicle->AddThrustInput(Value.GetAxis3DValue());
     }
 }
 
-void Jgc::AVehicleInputComponent::OnVehicleTorque(Jafg::LInputActionValue const& Value)
+void Jgc::AVehicleInputComponent::OnVehicleTurn(Jafg::LInputActionValue const& Value)
 {
     if (auto* Vehicle{this->GetVehicle()}; Vehicle && Vehicle->IsDriverInControl())
     {
-        auto TorqueMultiplier{10_r};
-        Vehicle->AddTorque(
-            Value.GetAxis3DValue() * static_cast<f32>(this->GetWorld().GetDeltaTime()) * TorqueMultiplier * 20'000'000.0f
-            , true
-            );
+        Vehicle->AddTurnInput(Value.GetAxis3DValue());
     }
 }
 
@@ -269,23 +250,22 @@ void Jgc::AVehicleInputComponent::ToggleDampeners() noexcept
 {
     if (auto* Vehicle{this->GetVehicle()}; Vehicle && Vehicle->IsDriverInControl())
     {
-        Vehicle->SetDampenersEngaged(!Vehicle->AreDampenersEngaged());
+        Vehicle->ToggleAllDampeners();
         LOG_VERBOSE(LogJgcInput, "[{}]: Inertial dampeners of the vehicle {}."
-            , this->GetNameAsString(), Vehicle->AreDampenersEngaged() ? "engaged" : "disengaged"
+            , this->GetNameAsString(), Vehicle->AreAllDampenersEngaged() ? "engaged" : "disengaged"
             )
-        this->UpdateHud();
     }
 }
 
-void Jgc::AVehicleInputComponent::UpdateHud() noexcept
+void Jgc::AVehicleInputComponent::ToggleDampener(EVehicleAxis const Axis) noexcept
 {
-    auto* Vehicle{this->GetVehicle()};
-    if (!this->Hud || this->Hud->_IsGarbage() || !Vehicle)
+    if (auto* Vehicle{this->GetVehicle()}; Vehicle && Vehicle->IsDriverInControl())
     {
-        return;
+        Vehicle->ToggleDampener(Axis);
+        LOG_VERBOSE(LogJgcInput, "[{}]: Inertial dampener [{}] of the vehicle {}."
+            , this->GetNameAsString(), VehicleAxis::GetDisplayName(Axis), Vehicle->IsDampenerEngaged(Axis) ? "engaged" : "disengaged"
+            )
     }
-    this->Hud->SetRow(this->HudSpeedRow, algo::sprintf("{:.1f} m/s", Vehicle->GetSpeed()), Colors::White);
-    this->Hud->SetToggle(this->HudDampenersRow, Vehicle->AreDampenersEngaged());
 }
 
 bool Jgc::AVehicleInputComponent::OnVehicleExit()

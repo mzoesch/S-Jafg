@@ -20,7 +20,7 @@ namespace Jgc
 {
 
 class AVehicleComponent;
-class WStatusHud;
+enum struct EVehicleAxis: u8;
 
 //#
 //# Translates the input of a local human into the controls of the vehicle of the owning actor. Part of the vehicle,
@@ -70,11 +70,16 @@ public:
     //# The vehicle of the owning actor.
     NODISCARD AVehicleComponent* GetVehicle() const noexcept;
 
+    //# Thrust along the axes of the vehicle (+X left, +Y up, +Z forward). See #AVehicleComponent::AddThrustInput.
     void OnVehicleStrafe(Jafg::LInputActionValue const& Value);
-    void OnVehicleTorque(Jafg::LInputActionValue const& Value);
+    //# Turning: Pitch (nose up), yaw (nose right) and roll (top right). See #AVehicleComponent::AddTurnInput.
+    void OnVehicleTurn(Jafg::LInputActionValue const& Value);
     //# @return Whether the driver gets out (see AVehicleComponent::GetOut). Leaving gives the controls back to the driver.
     bool OnVehicleExit();
+    //# All dampeners of the vehicle: On if any is off, else off. See #AVehicleComponent::ToggleAllDampeners.
     void ToggleDampeners() noexcept;
+    //# The dampener of one axis of the vehicle.
+    void ToggleDampener(EVehicleAxis Axis) noexcept;
     //# Switches between the eye of the driver (first person) and the eye of the vehicle.
     void ToggleView() noexcept;
     void OnFreeLookHeld() noexcept { this->FreeLook.OnHeld(); }
@@ -135,15 +140,9 @@ public:
 
 private:
 
-    void UpdateHud() noexcept;
     //# Turns the head of the driver by #Change (if any) and moves it back to the front while recentering.
     void UpdateDriverLook(LGimbalFreeLookChange const* Change, f32 Dt) noexcept;
     NODISCARD LInteractionCursorUser GetCursorUser() noexcept;
-
-    //# Shows the speed and the dampeners of the vehicle. Lives in a viewport, not in the world (see #WStatusHud).
-    WStatusHud* Hud{};
-    std::size_t HudSpeedRow{};
-    std::size_t HudDampenersRow{};
 
     LGimbalFreeLook FreeLook;
     LInteractionCursor Cursor;

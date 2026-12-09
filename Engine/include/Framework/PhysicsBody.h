@@ -325,6 +325,14 @@ struct LPhysicsBody final
     NODISCARD ENGINE_API f32 GetRestitution() const;
     ENGINE_API void SetRestitution(f32 Restitution);
 
+    //# How fast the linear velocity decays on its own (unit: 1/s). Each step scales it by max(0, 1 - Damping * Dt).
+    //# Defaults to 0.05. Zero keeps a body drifting forever (e.g., a ship in space). Only for dynamic bodies.
+    NODISCARD ENGINE_API f32 GetLinearDamping() const;
+    ENGINE_API void SetLinearDamping(f32 Damping);
+    //# As #GetLinearDamping, for the angular velocity. Defaults to 0.05.
+    NODISCARD ENGINE_API f32 GetAngularDamping() const;
+    ENGINE_API void SetAngularDamping(f32 Damping);
+
     //# Get world space linear velocity of the center of mass (unit: m/s).
     ENGINE_API NODISCARD LWorldVec3 GetLinearVelocity() const;
     //# Set world space linear velocity of the center of mass (unit: m/s).
